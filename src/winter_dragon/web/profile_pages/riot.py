@@ -11,6 +11,7 @@ lazy import secrets
 lazy from typing import TYPE_CHECKING, Annotated
 
 from fastapi import APIRouter, Depends, Form
+from pydantic import TypeAdapter
 lazy from fastapi import Request, status
 lazy from fastapi.responses import RedirectResponse
 lazy from sqlmodel import Session
@@ -18,9 +19,11 @@ lazy from starlette.responses import Response  # noqa: TC002 - FastAPI resolves 
 lazy from wd_errors import Refused
 lazy from wd_types.clock import utc_now
 
+# FOUND is built when the module loads, so ConnectedAccount can't be lazy.
+from winter_dragon.cogs.riot.linking import ConnectedAccount
 lazy from winter_dragon.cogs.riot.client import RiotApi
 lazy from winter_dragon.cogs.riot.linking import (
-    ConnectedAccount,
+    LINKING_PAGE,
     LinkedAccount,
     LinkingSettings,
     ProvenBy,
@@ -33,7 +36,7 @@ lazy from winter_dragon.cogs.riot.linking import (
     start_challenge,
     unlink,
 )
-lazy from winter_dragon.cogs.riot.routing import Platform, RiotId
+lazy from winter_dragon.cogs.riot.routing import RiotId
 lazy from winter_dragon.web.accounts import SignedIn, checked_csrf, visitor_zone
 lazy from winter_dragon.web.discord_oauth import connections_authorization_url, read_connections
 lazy from winter_dragon.web.profile import ProfileContext, has_rows, profile_page, render_profile_page
@@ -52,17 +55,20 @@ if TYPE_CHECKING:
 
 
 router = APIRouter()
-SLUG = "riot"
-"""The page's path segment under the Profile: ``/profile/riot``."""
-PATH = f"{profile_router.prefix}/{SLUG}"
+PATH = LINKING_PAGE
 """The page's URL."""
+SLUG = PATH.removeprefix(f"{profile_router.prefix}/")
+"""The page's path segment under the Profile."""
 DISCORD_PATH = f"{PATH}/discord"
+"""Where Link with Discord starts."""
 CALLBACK_PATH = f"{DISCORD_PATH}/callback"
 """Where Discord sends the browser back to after the member shared their connections."""
 STATE_KEY = "riot_oauth_state"
 """The session key holding the OAuth2 ``state`` of a connections request in progress."""
 FOUND_KEY = "riot_found"
 """The session key holding the accounts read from the member's Riot connections, until they pick which to link."""
+FOUND = TypeAdapter(list[ConnectedAccount])
+"""Reads and writes the accounts kept under :data:`FOUND_KEY`."""
 CONNECTIONS_HELP = "https://support.discord.com/hc/en-us/articles/8063233404823"
 """Discord's help page on connecting accounts to a Discord profile."""
 
@@ -74,28 +80,6 @@ def riot_api(request: Request) -> RiotApi:
 
 Riot = Annotated[RiotApi, Depends(riot_api)]
 """The Riot API the app was created with, as a route parameter's annotation."""
-
-
-@dataclass(frozen=True)
-class LinkedRow:
-    """One linked account on the page."""
-
-    account: LinkedAccount
-
-    @property
-    def riot_id(self) -> str:
-        """The account's Riot ID."""
-        return str(self.account.riot_id)
-
-    @property
-    def region(self) -> str:
-        """The server the account plays on, as players name it."""
-        return self.account.platform.label
-
-    @property
-    def proven_by(self) -> str:
-        """How the member proved it's theirs, in words."""
-        return self.account.proven_by.label
 
 
 @dataclass(frozen=True)
@@ -118,21 +102,12 @@ class ChallengeRow:
 
 def _found(request: Request) -> list[ConnectedAccount]:
     """Return the accounts waiting in the session to be linked."""
-    stored = request.session.get(FOUND_KEY) or []
-    found: list[ConnectedAccount] = []
-    for item in stored:
-        platform = Platform.parse(str(item.get("platform", "")))
-        if platform is not None:
-            found.append(ConnectedAccount(str(item["puuid"]), RiotId(str(item["game_name"]), str(item["tag_line"])), platform))
-    return found
+    return FOUND.validate_python(request.session.get(FOUND_KEY) or [])
 
 
 def _remember_found(request: Request, found: list[ConnectedAccount]) -> None:
     """Keep ``found`` in the session, for the member to pick from."""
-    request.session[FOUND_KEY] = [
-        {"puuid": a.puuid, "game_name": a.riot_id.game_name, "tag_line": a.riot_id.tag_line, "platform": a.platform.value}
-        for a in found
-    ]
+    request.session[FOUND_KEY] = FOUND.dump_python(found, mode="json")
 
 
 def _context(  # noqa: PLR0913 - the page context takes the form's state as well as the member's
@@ -147,9 +122,9 @@ def _context(  # noqa: PLR0913 - the page context takes the form's state as well
 ) -> dict[str, object]:
     """Return the template context of the Riot accounts page for the member ``user_id``."""
     with Session(bind) as session:
-        linked = [LinkedRow(row) for row in linked_accounts(session, user_id)]
+        linked = list(linked_accounts(session, user_id))
         challenges = [ChallengeRow(row, zone) for row in open_challenges(session, user_id, now)]
-    linked_puuids = {row.account.puuid for row in linked}
+    linked_puuids = {row.puuid for row in linked}
     return {
         "linked": linked,
         "challenges": challenges,
@@ -278,7 +253,7 @@ async def new_challenge(
 
 
 @router.post("/challenge/{challenge_id}/check", dependencies=[Depends(checked_csrf)])
-async def check(
+async def check_icon(
     request: Request,
     challenge_id: int,
     account: SignedIn,
@@ -290,13 +265,14 @@ async def check(
         try:
             await check_challenge(session, riot, int(account.id), challenge_id, utc_now())
         except Refused as refused:
+            session.commit()
             return _respond(request, account, bind, error=refused.message, status_code=status.HTTP_422_UNPROCESSABLE_CONTENT)
         session.commit()
     return see_other(PATH)
 
 
 @router.post("/{linked_id}/unlink", dependencies=[Depends(checked_csrf)])
-def remove(linked_id: int, account: SignedIn, bind: Database) -> Response:
+def unlink_account(linked_id: int, account: SignedIn, bind: Database) -> Response:
     """Unlink the member's linked account ``linked_id``; someone else's, or one already gone, is left be."""
     with Session(bind) as session:
         unlink(session, int(account.id), linked_id)

@@ -19,14 +19,14 @@ lazy from enum import StrEnum
 lazy from typing import TYPE_CHECKING, ClassVar
 
 from sqlalchemy import BigInteger
-from sqlmodel import Field, Session, col, delete
+from sqlmodel import Field, Session, col, delete, func
 from wd_db.extension.columns import AwareDateTime
 from wd_db.extension.lifecycle import LifecycleModel, Ownership
 lazy from wd_db.extension.lifecycle import alive_by_id, owned_by, soft_delete, upsert
 lazy from wd_errors import Refused
 
 lazy from winter_dragon.cogs.riot.client import RiotUnavailable
-lazy from winter_dragon.cogs.riot.routing import Platform, RiotId, is_puuid
+lazy from winter_dragon.cogs.riot.routing import Platform, Puuid, RiotId, is_puuid
 lazy from winter_dragon.config import CogConfig
 lazy from winter_dragon.data_categories import DataCategory
 
@@ -38,11 +38,12 @@ if TYPE_CHECKING:
 
     from winter_dragon.cogs.riot.api import Account
     from winter_dragon.cogs.riot.client import RiotApi
-    from winter_dragon.cogs.riot.routing import Puuid
 
 
 RIOT_CONNECTION = "riotgames"
 """The ``type`` of a Riot Games connection on a Discord profile."""
+LINKING_PAGE = "/profile/riot"
+"""The dashboard page where members link Riot accounts; /clash link opens it."""
 
 
 class LinkingSettings:
@@ -68,8 +69,8 @@ class ProvenBy(StrEnum):
         return "Discord connection" if self is ProvenBy.DISCORD_CONNECTION else "Profile icon"
 
 
-class LinkedAccount(LifecycleModel, table=True):
-    """A Riot account a member proved is theirs; Clash and Ranked tracking follow it. ``user_id`` owns it."""
+class RiotAccountRow(LifecycleModel):
+    """What a linked account and an open icon challenge share: the member who owns it, and the Riot account it names."""
 
     ownership: ClassVar[Ownership] = Ownership(member="user_id")
     natural_key: ClassVar[tuple[str, ...]] = ("user_id", "puuid")
@@ -77,37 +78,34 @@ class LinkedAccount(LifecycleModel, table=True):
     user_id: int = Field(sa_type=BigInteger, index=True)
     puuid: str = Field(index=True)
     game_name: str
-    """The account's current game name; the old one is overwritten, never kept."""
+    """The account's game name as Riot last spelled it; an old one is overwritten, never kept."""
     tag_line: str
     platform: Platform
     """The server the account plays on, from account-v1's active region."""
-    proven_by: ProvenBy
 
     @property
     def riot_id(self) -> RiotId:
-        """The account's Riot ID, as it was when last read from Riot."""
+        """The account's Riot ID, as Riot last spelled it."""
         return RiotId(self.game_name, self.tag_line)
 
+    @property
+    def connected(self) -> ConnectedAccount:
+        """The account this row names."""
+        return ConnectedAccount(self.puuid, self.riot_id, self.platform)
 
-class IconChallenge(LifecycleModel, table=True):
+
+class LinkedAccount(RiotAccountRow, table=True):
+    """A Riot account a member proved is theirs; Clash and Ranked tracking follow it. ``user_id`` owns it."""
+
+    proven_by: ProvenBy
+
+
+class IconChallenge(RiotAccountRow, table=True):
     """An open icon challenge: the member links the account once it wears ``icon_id``, before ``expires_at``."""
 
-    ownership: ClassVar[Ownership] = Ownership(member="user_id")
-    natural_key: ClassVar[tuple[str, ...]] = ("user_id", "puuid")
-
-    user_id: int = Field(sa_type=BigInteger, index=True)
-    puuid: str
-    game_name: str
-    tag_line: str
-    platform: Platform
     icon_id: int
     """The profile icon the member must set."""
     expires_at: datetime = Field(sa_type=AwareDateTime, index=True)
-
-    @property
-    def riot_id(self) -> RiotId:
-        """The Riot ID the member typed, as Riot spelled it."""
-        return RiotId(self.game_name, self.tag_line)
 
 
 DataCategory("Riot accounts", (LinkedAccount, IconChallenge))
@@ -165,8 +163,14 @@ async def connected_accounts(riot: RiotApi, connections: Iterable[UserConnection
 
 def linked_accounts(session: Session, user_id: int) -> Generator[LinkedAccount]:
     """Yield the member ``user_id``'s linked accounts, by Riot ID."""
-    rows = session.exec(owned_by(LinkedAccount, member=user_id)).all()
-    yield from sorted(rows, key=lambda row: str(row.riot_id).casefold())
+    by_riot_id = (func.lower(LinkedAccount.game_name), func.lower(LinkedAccount.tag_line))
+    yield from session.exec(owned_by(LinkedAccount, member=user_id).order_by(*by_riot_id))
+
+
+def is_linked(session: Session, user_id: int, puuid: Puuid) -> bool:
+    """Whether the member ``user_id`` linked the account ``puuid``."""
+    query = owned_by(LinkedAccount, member=user_id).where(col(LinkedAccount.puuid) == puuid).limit(1)
+    return session.exec(query).first() is not None
 
 
 def link(session: Session, user_id: int, account: ConnectedAccount, proven_by: ProvenBy) -> LinkedAccount:
@@ -196,8 +200,8 @@ def unlink(session: Session, user_id: int, linked_id: int | None) -> bool:
 
 def open_challenges(session: Session, user_id: int, now: datetime) -> Generator[IconChallenge]:
     """Yield the member ``user_id``'s icon challenges that haven't expired at ``now``, soonest to expire first."""
-    rows = session.exec(owned_by(IconChallenge, member=user_id)).all()
-    yield from sorted((row for row in rows if row.expires_at > now), key=lambda row: row.expires_at)
+    query = owned_by(IconChallenge, member=user_id).where(col(IconChallenge.expires_at) > now)
+    yield from session.exec(query.order_by(col(IconChallenge.expires_at)))
 
 
 def purge_expired_challenges(session: Session, now: datetime) -> int:
@@ -228,7 +232,7 @@ async def start_challenge(  # noqa: PLR0913 - the clock and dice are passed in s
     if account is None:
         msg = f"No Riot account goes by {riot_id}. Check the name and tag."
         raise Refused(msg)
-    if any(row.puuid == account.puuid for row in linked_accounts(session, user_id)):
+    if is_linked(session, user_id, account.puuid):
         msg = f"You already linked {account.riot_id}."
         raise Refused(msg)
     connected = await _connected(riot, account)
@@ -260,7 +264,8 @@ async def check_challenge(
 ) -> LinkedAccount:
     """Link the account of the member ``user_id``'s challenge ``challenge_id`` if it wears the challenge's icon at ``now``.
 
-    A passed challenge is deleted, and the caller commits; an expired one is deleted and committed at once.
+    A passed or expired challenge is deleted. The caller commits, after a refusal too, so an expired challenge
+    stays deleted.
 
     Raises:
         Refused: the challenge isn't the member's or is gone, it expired, the icon isn't set yet, or Riot couldn't be
@@ -273,13 +278,11 @@ async def check_challenge(
         raise Refused(msg)
     if challenge.expires_at <= now:
         session.delete(challenge)
-        session.commit()
         msg = "That challenge expired. Start a new one."
         raise Refused(msg)
     summoner = _available(await riot.summoner(challenge.platform, challenge.puuid))
     if summoner is None or summoner.profile_icon_id != challenge.icon_id:
         msg = f"{challenge.riot_id} still wears another icon. Set icon {challenge.icon_id}, wait a moment, and check again."
         raise Refused(msg)
-    account = ConnectedAccount(challenge.puuid, challenge.riot_id, challenge.platform)
     session.delete(challenge)
-    return link(session, user_id, account, ProvenBy.ICON_CHALLENGE)
+    return link(session, user_id, challenge.connected, ProvenBy.ICON_CHALLENGE)

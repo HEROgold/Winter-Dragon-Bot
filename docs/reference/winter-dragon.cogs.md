@@ -138,13 +138,12 @@ Moderation helpers for channels: removing a category with its channels, and lock
 ## `winter_dragon.cogs.clash.cog` — `src/winter_dragon/cogs/clash/cog.py`
 The /clash command group; for now, /clash link opens the dashboard page where members link Riot accounts.
 
-- module names: LINKING_PAGE, LINK_MESSAGE
+- module names: LINK_MESSAGE
 
 ### `class Clash(GroupCog, name='clash', description='League of Legends Clash')`
 Cog for League of Legends Clash.
 
 - `@Cog.command async link(interaction: CommandInteraction) -> None` — Reply with a button that opens the dashboard's Riot accounts page.
-- `@Cog.periodic async purge_challenges() -> None` — Delete expired icon challenges for good, every :attr:`LinkingSettings.challenge_minutes` minutes.
 
 ## `winter_dragon.cogs.fuel` — `src/winter_dragon/cogs/fuel.py`
 The /fuel command group: log refuels, and graph fuel efficiency over time.
@@ -560,12 +559,21 @@ Asks Riot's API; use as ``async with RiotClient() as riot``.
 - `@with_known_exception async match_ids(platform: Platform, puuid: Puuid, *, queue: int | None=None, start: int=0, count: int=20, start_time: datetime | None=None) -> list[str]` — match-v5: the IDs of the latest games of ``puuid``, newest first; filtered by ``queue`` and ``start_time``.
 - `@with_known_exception async match(platform: Platform, match_id: str) -> Match | None` — match-v5: the game ``match_id``, played on ``platform``.
 
+## `winter_dragon.cogs.riot.cog` — `src/winter_dragon/cogs/riot/cog.py`
+Background upkeep of the Riot linking tables, which the bot runs whatever feature uses them.
+
+### `class RiotAccounts(Cog)`
+Deletes expired icon challenges for good, every :attr:`LinkingSettings.challenge_minutes` minutes.
+
+- `@Cog.periodic async purge_challenges() -> None` — Delete the icon challenges that expired.
+
 ## `winter_dragon.cogs.riot.linking` — `src/winter_dragon/cogs/riot/linking.py`
 Linking a Riot account to a member, once they proved they own it.
 
-- module names: RIOT_CONNECTION
+- module names: RIOT_CONNECTION, LINKING_PAGE
 - `async connected_accounts(riot: RiotApi, connections: Iterable[UserConnection]) -> list[ConnectedAccount]` — Return the League accounts behind the verified Riot connections among ``connections``, each once.
 - `linked_accounts(session: Session, user_id: int) -> Generator[LinkedAccount]` — Yield the member ``user_id``'s linked accounts, by Riot ID.
+- `is_linked(session: Session, user_id: int, puuid: Puuid) -> bool` — Whether the member ``user_id`` linked the account ``puuid``.
 - `link(session: Session, user_id: int, account: ConnectedAccount, proven_by: ProvenBy) -> LinkedAccount` — Link ``account`` to the member ``user_id``, proven by ``proven_by``; linking it again refreshes its Riot ID.
 - `unlink(session: Session, user_id: int, linked_id: int | None) -> bool` — Unlink the member ``user_id``'s linked account ``linked_id``; whether there was one. The caller commits.
 - `open_challenges(session: Session, user_id: int, now: datetime) -> Generator[IconChallenge]` — Yield the member ``user_id``'s icon challenges that haven't expired at ``now``, soonest to expire first.
@@ -584,19 +592,23 @@ How a member proved they own a linked account.
 - attributes: DISCORD_CONNECTION, ICON_CHALLENGE
 - `@property label -> str` — The proof in words, as the dashboard shows it.
 
-### `class LinkedAccount(LifecycleModel, table=True)`
+### `class RiotAccountRow(LifecycleModel)`
+What a linked account and an open icon challenge share: the member who owns it, and the Riot account it names.
+
+- fields: ownership: ClassVar[Ownership], natural_key: ClassVar[tuple[str, ...]], user_id: int, puuid: str, game_name:
+  str, tag_line: str, platform: Platform
+- `@property riot_id -> RiotId` — The account's Riot ID, as Riot last spelled it.
+- `@property connected -> ConnectedAccount` — The account this row names.
+
+### `class LinkedAccount(RiotAccountRow, table=True)`
 A Riot account a member proved is theirs; Clash and Ranked tracking follow it. ``user_id`` owns it.
 
-- fields: ownership: ClassVar[Ownership], natural_key: ClassVar[tuple[str, ...]], user_id: int, puuid: str, game_name:
-  str, tag_line: str, platform: Platform, proven_by: ProvenBy
-- `@property riot_id -> RiotId` — The account's Riot ID, as it was when last read from Riot.
+- fields: proven_by: ProvenBy
 
-### `class IconChallenge(LifecycleModel, table=True)`
+### `class IconChallenge(RiotAccountRow, table=True)`
 An open icon challenge: the member links the account once it wears ``icon_id``, before ``expires_at``.
 
-- fields: ownership: ClassVar[Ownership], natural_key: ClassVar[tuple[str, ...]], user_id: int, puuid: str, game_name:
-  str, tag_line: str, platform: Platform, icon_id: int, expires_at: datetime
-- `@property riot_id -> RiotId` — The Riot ID the member typed, as Riot spelled it.
+- fields: icon_id: int, expires_at: datetime
 
 ### `@dataclass class ConnectedAccount`
 A Riot account read from Riot, ready to link: who it is now, and where it plays.

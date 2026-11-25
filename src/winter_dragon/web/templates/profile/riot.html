@@ -13,10 +13,10 @@
         {% for row in linked %}
           <tr>
             <td>{{ row.riot_id }}</td>
-            <td>{{ row.region }}</td>
-            <td>{{ row.proven_by }}</td>
+            <td>{{ row.platform.label }}</td>
+            <td>{{ row.proven_by.label }}</td>
             <td>
-              <form method="post" action="{{ page.path }}/{{ row.account.id }}/unlink">
+              <form method="post" action="{{ page.path }}/{{ row.id }}/unlink">
                 <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
                 <button class="remove" type="submit">Unlink</button>
               </form>
