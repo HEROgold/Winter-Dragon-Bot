@@ -26,6 +26,7 @@ class OAuthScopes(StrEnum):
     """
 
     IDENTIFY = "identify"
+    CONNECTIONS = "connections"
     EMAIL = "email"
     GUILDS = "guilds"
     PREMIUM = "premium"

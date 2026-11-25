@@ -106,6 +106,19 @@ kind = "embed"
 private = true
 reply = "Unlocked this channel for @Newcomers."
 
+[clash]
+about = """
+League of Legends Clash. For now it links the Riot accounts members play on, which Clash and Ranked tracking will follow."""
+setup = """
+Members link their accounts on the dashboard's Riot accounts page, through the Riot connection on their Discord profile or with a profile icon. The bot needs a dashboard address set to link to."""
+
+[clash.commands.link]
+usage = "/clash link"
+private = true
+reply = """
+Link your Riot account on the dashboard, through the Riot connection on your Discord profile or with a profile icon. Linking opts you in to Winter Dragon collecting the account's Clash and ranked data; to opt out, unlink it there or delete its data on Your data.
+[Link a Riot account] (a button that opens the dashboard's Riot accounts page)"""
+
 [fuel]
 about = """
 Log each time you fill your car's tank, and see how many kilometres you get per litre (or litres per 100 km) over time. Your logs are yours; other members can't see them."""
