@@ -880,9 +880,19 @@ A guild in the list of the user behind the client's token, with the permissions 
 - `@property name -> str` — The guild's name.
 - `@property is_owner -> bool` — Whether the user owns the guild.
 
+### `class UserConnection(Entity[ConnectionModel])`
+An account the user behind the client's token connected to Discord, such as their Riot or Steam account.
+
+- `@property id -> str` — The account's ID on the connected service.
+- `@property name -> str` — The account's username on the connected service.
+- `@property type -> str` — The connected service, such as ``riotgames``.
+- `@property verified -> bool` — Whether the connection is verified.
+- `@property revoked -> bool` — Whether the connection is revoked.
+
 ### `@dataclass class UserStore(EntityStore[PartialUser])`
 Users the client can see.
 
+- `async connections() -> Generator[UserConnection] | NetworkError` — GET /users/@me/connections - the accounts the user behind the client's bearer token connected to Discord.
 - `async guilds() -> Generator[UserGuild] | NetworkError` — GET /users/@me/guilds - every guild the user behind the client's token is in.
 - `async me() -> CurrentUser | NetworkError` — GET /users/@me - the user behind the client's token; the client's cache keeps it.
 

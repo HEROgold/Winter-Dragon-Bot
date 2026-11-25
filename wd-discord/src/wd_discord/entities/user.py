@@ -9,6 +9,7 @@ lazy from wd_discord.entities.channel import Channel
 lazy from wd_discord.resources.channel import Channel as ChannelModel
 lazy from wd_discord.resources.guild.user_guild import UserGuild as UserGuildModel
 lazy from wd_discord.resources.user import User as UserModel
+lazy from wd_discord.resources.user.connection import Connection as ConnectionModel
 
 
 MAX_GUILDS_PER_PAGE = 200
@@ -144,9 +145,45 @@ class UserGuild(Entity[UserGuildModel]):
         return self.model.owner
 
 
+class UserConnection(Entity[ConnectionModel]):
+    """An account the user behind the client's token connected to Discord, such as their Riot or Steam account."""
+
+    @property
+    def id(self) -> str:
+        """The account's ID on the connected service."""
+        return self.model.id
+
+    @property
+    def name(self) -> str:
+        """The account's username on the connected service."""
+        return self.model.name
+
+    @property
+    def type(self) -> str:
+        """The connected service, such as ``riotgames``."""
+        return self.model.type
+
+    @property
+    def verified(self) -> bool:
+        """Whether the connection is verified."""
+        return self.model.verified
+
+    @property
+    def revoked(self) -> bool:
+        """Whether the connection is revoked."""
+        return self.model.revoked
+
+
 @dataclass(frozen=True)
 class UserStore(EntityStore[PartialUser]):
     """Users the client can see."""
+
+    async def connections(self) -> Generator[UserConnection] | NetworkError:
+        """GET /users/@me/connections - the accounts the user behind the client's bearer token connected to Discord.
+
+        Needs the ``connections`` scope.
+        """
+        return self._entities(await self.client.get(t"/users/@me/connections"), ConnectionModel, UserConnection)
 
     async def guilds(self) -> Generator[UserGuild] | NetworkError:
         """GET /users/@me/guilds - every guild the user behind the client's token is in.

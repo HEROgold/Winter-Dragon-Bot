@@ -1,6 +1,6 @@
 """The dashboard's FastAPI app: its pages, the session cookie they share, and where a page that needs sign-in sends you."""
 
-lazy from contextlib import asynccontextmanager
+lazy from contextlib import AsyncExitStack, asynccontextmanager
 lazy from datetime import timedelta
 lazy from typing import TYPE_CHECKING
 
@@ -11,6 +11,7 @@ lazy from starlette.middleware.sessions import SessionMiddleware
 lazy from starlette.responses import Response
 
 lazy from winter_dragon.cogs import import_cogs
+lazy from winter_dragon.cogs.riot.client import RiotClient
 lazy from winter_dragon.metrics import observe_requests
 lazy from winter_dragon.web import auth, bot_status, cards, legal, oauth, pages, profile, redirect
 lazy from winter_dragon.web.accounts import SignInRequired
@@ -25,40 +26,46 @@ if TYPE_CHECKING:
     from sqlalchemy import Engine
     from starlette.requests import Request
 
+    from winter_dragon.cogs.riot.client import RiotApi
     from winter_dragon.web.discord_lookup import DiscordLookup
 
 
 SESSION_COOKIE = "wd_session"
 
 
-def create_app(
+def create_app(  # noqa: PLR0913 - every collaborator the app runs with is passed in
     *,
     bind: Engine,
     session_secret: str,
     session_lifetime: timedelta = timedelta(days=14),
     https_only: bool = False,
     lookup: DiscordLookup | None = None,
+    riot: RiotApi | None = None,
 ) -> FastAPI:
     """Return the dashboard on the database ``bind``, its session cookie signed with ``session_secret``.
 
     ``lookup`` names the Discord IDs its pages show and is opened while the app runs; without one they show as plain IDs.
+    ``riot`` answers the Riot accounts page; without one the app asks Riot through a :class:`RiotClient` of its own.
 
     Imports every cog first, so the data page knows each table the bot stores, and creates the tables it writes to.
     """
     import_cogs()
     create_dashboard_tables(bind)
+    riot_api = riot if riot is not None else RiotClient()
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
-        if lookup is None:
-            yield
-            return
-        async with lookup:
+        async with AsyncExitStack() as stack:
+            if lookup is not None:
+                await stack.enter_async_context(lookup)
+            if isinstance(riot_api, RiotClient):
+                await stack.enter_async_context(riot_api)
             yield
 
     app = FastAPI(title="Winter Dragon", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.bind = bind
     app.state.lookup = lookup
+    app.state.riot = riot_api
     app.state.shared_guilds = SharedGuilds()
     app.add_middleware(
         SessionMiddleware,

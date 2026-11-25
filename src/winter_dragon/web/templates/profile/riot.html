@@ -1,0 +1,86 @@
+{% extends "profile/base.html" %}
+{% from "_components.html" import table %}
+
+{% block lead %}<p class="page-lead">Link the Riot accounts you play League of Legends on, so Clash and Ranked tracking can follow them.</p>{% endblock %}
+
+{% block profile %}
+  {% if error %}<p class="field-error" role="alert">{{ error }}</p>{% endif %}
+
+  <section aria-labelledby="linked-title">
+    <h2 id="linked-title">Linked accounts</h2>
+    {% if linked %}
+      {% call table(["Riot ID", "Region", "Proven by", ""]) %}
+        {% for row in linked %}
+          <tr>
+            <td>{{ row.riot_id }}</td>
+            <td>{{ row.region }}</td>
+            <td>{{ row.proven_by }}</td>
+            <td>
+              <form method="post" action="{{ page.path }}/{{ row.account.id }}/unlink">
+                <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+                <button class="remove" type="submit">Unlink</button>
+              </form>
+            </td>
+          </tr>
+        {% endfor %}
+      {% endcall %}
+    {% else %}
+      <p class="profile-empty">No Riot accounts linked yet.</p>
+    {% endif %}
+  </section>
+
+  <section class="panel" aria-labelledby="consent-title">
+    <h2 id="consent-title">Before you link</h2>
+    <p>Linking an account opts you in to Winter Dragon collecting its Clash and ranked data from Riot, as the <a href="/privacy">privacy policy</a> describes. Winter Dragon stores the account's Riot ID, PUUID, region and how you proved it's yours. To opt out, unlink the account here, or delete its data on <a href="/me">Your data</a>.</p>
+  </section>
+
+  {% if found is not none %}
+    <section class="panel" aria-labelledby="found-title">
+      <h2 id="found-title">Riot accounts on your Discord profile</h2>
+      {% if found %}
+        <form method="post" action="{{ discord_path }}/link">
+          <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+          <fieldset class="field choices">
+            <legend>Pick the accounts to link</legend>
+            {% for account in found %}
+              <label class="choice"><input type="checkbox" name="puuid" value="{{ account.puuid }}" checked><span>{{ account.riot_id }} ({{ account.platform.label }})</span></label>
+            {% endfor %}
+          </fieldset>
+          <button class="button button-primary" type="submit">Link with Discord connection</button>
+        </form>
+      {% else %}
+        <p>Your Discord profile has no verified Riot Games connection with a League of Legends account we don't already know.</p>
+        <p>In Discord, open <strong>User Settings</strong>, then <strong>Connections</strong>, and add <strong>Riot Games</strong> (<a href="{{ connections_help }}">Discord's help</a>). Then try again, or prove it with a profile icon below.</p>
+        <a class="button" href="{{ discord_path }}">Try again</a>
+      {% endif %}
+    </section>
+  {% else %}
+    <section class="panel" aria-labelledby="discord-title">
+      <h2 id="discord-title">Link with Discord</h2>
+      <p>If your Riot account is connected to your Discord profile, Winter Dragon can read it from there. Discord asks you to share your connections; Winter Dragon reads them once and forgets the permission right away.</p>
+      <a class="button button-primary" href="{{ discord_path }}">Link with Discord</a>
+    </section>
+  {% endif %}
+
+  {% for row in challenges %}
+    <section class="panel" aria-labelledby="challenge-{{ row.challenge.id }}">
+      <h2 id="challenge-{{ row.challenge.id }}">Prove {{ row.challenge.riot_id }} with a profile icon</h2>
+      <p><img src="{{ row.icon_url }}" alt="" width="64" height="64"> In the League of Legends client, set your profile icon to icon {{ row.challenge.icon_id }}, the one shown here, then press Check. You have until {{ row.expires.strftime("%H:%M") }}. You can change it back after.</p>
+      <form method="post" action="{{ page.path }}/challenge/{{ row.challenge.id }}/check">
+        <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+        <button class="button button-primary" type="submit">Check</button>
+      </form>
+    </section>
+  {% endfor %}
+
+  <form class="panel add-form" aria-labelledby="challenge-title" method="post" action="{{ page.path }}/challenge">
+    <h2 id="challenge-title">Link with a profile icon</h2>
+    <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+    <p>No Riot connection on Discord? Type your Riot ID. Winter Dragon picks a starter icon for you to set in the client within {{ challenge_minutes }} minutes, which proves the account is yours.</p>
+    <div class="field">
+      <label for="riot_id">Riot ID</label>
+      <input class="input" id="riot_id" name="riot_id" placeholder="Name#TAG" value="{{ riot_id }}" required>
+    </div>
+    <button class="button" type="submit">Start</button>
+  </form>
+{% endblock %}
