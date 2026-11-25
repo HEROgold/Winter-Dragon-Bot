@@ -515,7 +515,8 @@ match-v5's ``MatchDto``: one game.
 ## `winter_dragon.cogs.riot.client` — `src/winter_dragon/cogs/riot/client.py`
 Ask Riot's API about accounts, ranks, Clash and games.
 
-- module names: NOT_FOUND, LOL, KEY_HEADER
+- module names: NOT_FOUND, LOL, KEY_HEADER, ACCOUNT, ACTIVE_REGION, SUMMONER, LEAGUE_ENTRIES, CLASH_TOURNAMENTS,
+  CLASH_PLAYERS, CLASH_TEAM, MATCH_IDS, MATCH
 
 ### `class RiotUnavailable(BaseError)`
 Riot couldn't be asked, refused, or answered something unexpected; the message says which, for the user.
@@ -551,7 +552,7 @@ Asks Riot's API; use as ``async with RiotClient() as riot``.
 ## `winter_dragon.cogs.riot.routing` — `src/winter_dragon/cogs/riot/routing.py`
 Where a Riot API call goes: platforms, regional routes, and the Riot ID players are known by.
 
-- module names: PUUID_LENGTH, GAME_NAME_LENGTH, TAG_LINE_LENGTH, MATCH_ROUTES, LABELS
+- module names: PUUID_LENGTH, GAME_NAME_LENGTH, TAG_LINE_LENGTH, PLATFORM_INFO
 - `type Puuid = str`
 - `is_puuid(value: str) -> bool` — Whether ``value`` has the shape of a PUUID: 78 characters of letters, digits, ``-`` and ``_``.
 
@@ -589,9 +590,9 @@ The bot's Riot API key, and how it talks to Riot.
 A :class:`~winter_dragon.cogs.riot.client.RiotApi` that answers from memory, so no test calls Riot.
 
 ### `@dataclass class FakeAccount`
-One account the fake knows: its Riot ID, the platform it plays on, and its profile icon.
+One account the fake knows: the account as account-v1 answers it, the platform it plays on, and its icon.
 
-- fields: riot_id: RiotId, platform: Platform, icon: int
+- fields: account: Account, platform: Platform, icon: int
 
 ### `@dataclass class FakeRiotClient`
 Answers Riot API calls from what it was loaded with; with ``down`` set, every call is :class:`RiotUnavailable`.

@@ -8,7 +8,7 @@ Load it with what Riot would know, then hand it to the code under test::
 """
 
 from dataclasses import dataclass, field
-lazy from typing import TYPE_CHECKING
+lazy from typing import TYPE_CHECKING, Self
 
 lazy from winter_dragon.cogs.riot.api import Account, Summoner
 lazy from winter_dragon.cogs.riot.client import RiotUnavailable
@@ -23,9 +23,9 @@ if TYPE_CHECKING:
 
 @dataclass
 class FakeAccount:
-    """One account the fake knows: its Riot ID, the platform it plays on, and its profile icon."""
+    """One account the fake knows: the account as account-v1 answers it, the platform it plays on, and its icon."""
 
-    riot_id: RiotId
+    account: Account
     platform: Platform
     icon: int = 0
 
@@ -44,7 +44,8 @@ class FakeRiotClient:
 
     def add_account(self, puuid: Puuid, riot_id: RiotId, platform: Platform, *, icon: int = 0) -> None:
         """Know the account ``puuid``, going by ``riot_id`` and playing on ``platform`` with profile icon ``icon``."""
-        self.accounts[puuid] = FakeAccount(riot_id, platform, icon)
+        account = Account(puuid=puuid, game_name=riot_id.game_name, tag_line=riot_id.tag_line)
+        self.accounts[puuid] = FakeAccount(account, platform, icon)
 
     def set_icon(self, puuid: Puuid, icon: int) -> None:
         """Change the profile icon of the account ``puuid``, as its player does in the client."""
@@ -52,20 +53,26 @@ class FakeRiotClient:
 
     def rename(self, puuid: Puuid, riot_id: RiotId) -> None:
         """Change the Riot ID of the account ``puuid``."""
-        self.accounts[puuid].riot_id = riot_id
+        known = self.accounts[puuid]
+        known.account = known.account.model_copy(update={"game_name": riot_id.game_name, "tag_line": riot_id.tag_line})
+
+    async def __aenter__(self) -> Self:
+        """Enter the context, as :class:`~winter_dragon.cogs.riot.client.RiotClient` does; the fake holds nothing."""
+        return self
+
+    async def __aexit__(self, *_exc: object) -> None:
+        """Leave the context; the fake has nothing to close."""
 
     def _unavailable(self) -> RiotUnavailable | None:
         return RiotUnavailable("Riot is down in this test.") if self.down else None
 
     def _account(self, puuid: Puuid) -> Account | None:
         known = self.accounts.get(puuid)
-        if known is None:
-            return None
-        return Account(puuid=puuid, game_name=known.riot_id.game_name, tag_line=known.riot_id.tag_line)
+        return None if known is None else known.account
 
     async def account_by_riot_id(self, riot_id: RiotId) -> Account | RiotUnavailable | None:
         """Return the known account going by ``riot_id``, in any case."""
-        found = next((puuid for puuid, known in self.accounts.items() if known.riot_id.matches(riot_id)), None)
+        found = next((puuid for puuid, known in self.accounts.items() if known.account.riot_id.matches(riot_id)), None)
         return self._unavailable() or (None if found is None else self._account(found))
 
     async def account_by_puuid(self, puuid: Puuid) -> Account | RiotUnavailable | None:
@@ -79,10 +86,13 @@ class FakeRiotClient:
 
     async def summoner(self, platform: Platform, puuid: Puuid) -> Summoner | RiotUnavailable | None:
         """Return the known account's profile, when it plays on ``platform``."""
+        unavailable = self._unavailable()
+        if unavailable is not None:
+            return unavailable
         known = self.accounts.get(puuid)
         if known is None or known.platform is not platform:
-            return self._unavailable()
-        return self._unavailable() or Summoner(puuid=puuid, profile_icon_id=known.icon)
+            return None
+        return Summoner(puuid=puuid, profile_icon_id=known.icon)
 
     async def league_entries(self, platform: Platform, puuid: Puuid) -> list[LeagueEntry] | RiotUnavailable:  # noqa: ARG002 - the fake files entries by PUUID alone
         """Return the entries loaded for ``puuid``."""

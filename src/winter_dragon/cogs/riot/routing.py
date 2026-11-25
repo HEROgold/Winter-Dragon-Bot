@@ -13,6 +13,7 @@ type Puuid = str
 """Riot's permanent ID of an account: 78 characters, the same on every platform, never changing with the Riot ID."""
 
 PUUID_LENGTH = 78
+"""How many characters a PUUID has."""
 GAME_NAME_LENGTH = range(3, 17)
 """How long a game name may be (https://support-leagueoflegends.riotgames.com/hc/en-us/articles/360041788533)."""
 TAG_LINE_LENGTH = range(3, 6)
@@ -72,50 +73,33 @@ class Platform(StrEnum):
     @property
     def match_route(self) -> RegionalRoute:
         """The regional route match-v5 answers this platform's games on."""
-        return MATCH_ROUTES[self]
+        return PLATFORM_INFO[self][0]
 
     @property
     def label(self) -> str:
         """The server's short name players know, such as ``EUW``."""
-        return LABELS[self]
+        return PLATFORM_INFO[self][1]
 
 
-MATCH_ROUTES = {
-    Platform.BR1: RegionalRoute.AMERICAS,
-    Platform.LA1: RegionalRoute.AMERICAS,
-    Platform.LA2: RegionalRoute.AMERICAS,
-    Platform.NA1: RegionalRoute.AMERICAS,
-    Platform.JP1: RegionalRoute.ASIA,
-    Platform.KR: RegionalRoute.ASIA,
-    Platform.EUN1: RegionalRoute.EUROPE,
-    Platform.EUW1: RegionalRoute.EUROPE,
-    Platform.ME1: RegionalRoute.EUROPE,
-    Platform.RU: RegionalRoute.EUROPE,
-    Platform.TR1: RegionalRoute.EUROPE,
-    Platform.OC1: RegionalRoute.SEA,
-    Platform.SG2: RegionalRoute.SEA,
-    Platform.TW2: RegionalRoute.SEA,
-    Platform.VN2: RegionalRoute.SEA,
+PLATFORM_INFO = {
+    Platform.BR1: (RegionalRoute.AMERICAS, "BR"),
+    Platform.EUN1: (RegionalRoute.EUROPE, "EUNE"),
+    Platform.EUW1: (RegionalRoute.EUROPE, "EUW"),
+    Platform.JP1: (RegionalRoute.ASIA, "JP"),
+    Platform.KR: (RegionalRoute.ASIA, "KR"),
+    Platform.LA1: (RegionalRoute.AMERICAS, "LAN"),
+    Platform.LA2: (RegionalRoute.AMERICAS, "LAS"),
+    Platform.ME1: (RegionalRoute.EUROPE, "ME"),
+    Platform.NA1: (RegionalRoute.AMERICAS, "NA"),
+    Platform.OC1: (RegionalRoute.SEA, "OCE"),
+    Platform.RU: (RegionalRoute.EUROPE, "RU"),
+    Platform.SG2: (RegionalRoute.SEA, "SEA"),
+    Platform.TR1: (RegionalRoute.EUROPE, "TR"),
+    Platform.TW2: (RegionalRoute.SEA, "TW"),
+    Platform.VN2: (RegionalRoute.SEA, "VN"),
 }
-"""match-v5's route per platform (https://developer.riotgames.com/apis#match-v5)."""
-
-LABELS = {
-    Platform.BR1: "BR",
-    Platform.EUN1: "EUNE",
-    Platform.EUW1: "EUW",
-    Platform.JP1: "JP",
-    Platform.KR: "KR",
-    Platform.LA1: "LAN",
-    Platform.LA2: "LAS",
-    Platform.ME1: "ME",
-    Platform.NA1: "NA",
-    Platform.OC1: "OCE",
-    Platform.RU: "RU",
-    Platform.SG2: "SEA",
-    Platform.TR1: "TR",
-    Platform.TW2: "TW",
-    Platform.VN2: "VN",
-}
+"""Per platform: the regional route match-v5 answers its games on (https://developer.riotgames.com/apis#match-v5), and
+the server's short name players know."""
 
 
 @dataclass(frozen=True)
