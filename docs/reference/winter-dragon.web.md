@@ -126,11 +126,11 @@ The bot's REST client, and the names it has fetched; open it with ``async with``
 Signing in with Discord: the OAuth2 authorization code grant, used only to learn who is signing in.
 
 - module names: CALLBACK_PATH, SCOPES, CONNECTIONS_SCOPES, logger
-- `redirect_uri() -> URL` — Return the callback URL Discord redirects to, under :attr:`DashboardSettings.public_url`.
+- `callback_url(path: str) -> URL` — Return the callback URL at ``path`` under :attr:`DashboardSettings.public_url`.
+- `redirect_uri() -> URL` — Return the sign-in callback URL Discord redirects to.
 - `authorization_url(state: str, *, silent: bool=True) -> URL` — Return the Discord page asking the user to sign in, which sends ``state`` back to the callback.
-- `connections_redirect_uri(path: str) -> URL` — Return the callback URL at ``path`` under :attr:`DashboardSettings.public_url`, for reading connections.
 - `connections_authorization_url(state: str, path: str) -> URL` — Return the Discord page asking the member to share their connections, which sends ``state`` back to ``path``.
-- `async read_connections(code: str, path: str) -> Connected | None` — Return who authorized ``code`` at the callback ``path`` and the accounts they connected; ``None`` when Discord refused.
+- `async read_connections(code: str, path: str) -> Connected | None` — Return who authorized ``code`` at the callback ``path``, and the accounts they connected; ``None`` on refusal.
 - `async signed_in_user(code: str) -> Granted | None` — Return the Discord user who authorized the dashboard with ``code``, and their guilds; ``None`` when Discord refused it.
 
 ### `@dataclass class Granted`
@@ -297,23 +297,15 @@ The reminders due on one day, under its heading.
 ## `winter_dragon.web.profile_pages.riot` — `src/winter_dragon/web/profile_pages/riot.py`
 The Profile's Riot accounts page: link a Riot account through Discord or an icon challenge, and unlink one.
 
-- module names: router, SLUG, PATH, DISCORD_PATH, CALLBACK_PATH, STATE_KEY, FOUND_KEY, CONNECTIONS_HELP, Riot
+- module names: router, PATH, SLUG, DISCORD_PATH, CALLBACK_PATH, STATE_KEY, FOUND_KEY, FOUND, CONNECTIONS_HELP, Riot
 - `riot_api(request: Request) -> RiotApi` — Return the Riot API the app was created with; a FastAPI dependency.
 - `@profile_page riot_accounts(context: ProfileContext) -> dict[str, object]` — Return the page's context: the member's linked accounts and open icon challenges.
 - `@router.get to_discord(request: Request, _: SignedIn) -> Response` — Send the member to Discord to share their connections.
 - `@router.get async from_discord(request: Request, account: SignedIn, bind: Database, riot: Riot, code: str | None=None, state: str | None=None, error: str | None=None) -> Response` — Read the Riot connections of the member who granted ``code``, and show the accounts behind them to pick from.
 - `@router.post link_found(request: Request, account: SignedIn, bind: Database, puuid: list[str] | None=None) -> Response` — Link the ticked accounts among those found through Discord; others are ignored.
 - `@router.post async new_challenge(request: Request, account: SignedIn, bind: Database, riot: Riot, riot_id: str='') -> Response` — Open an icon challenge for the account going by the typed Riot ID.
-- `@router.post async check(request: Request, challenge_id: int, account: SignedIn, bind: Database, riot: Riot) -> Response` — Link the challenge's account if it wears the challenge's icon now, or say why not.
-- `@router.post remove(linked_id: int, account: SignedIn, bind: Database) -> Response` — Unlink the member's linked account ``linked_id``; someone else's, or one already gone, is left be.
-
-### `@dataclass class LinkedRow`
-One linked account on the page.
-
-- fields: account: LinkedAccount
-- `@property riot_id -> str` — The account's Riot ID.
-- `@property region -> str` — The server the account plays on, as players name it.
-- `@property proven_by -> str` — How the member proved it's theirs, in words.
+- `@router.post async check_icon(request: Request, challenge_id: int, account: SignedIn, bind: Database, riot: Riot) -> Response` — Link the challenge's account if it wears the challenge's icon now, or say why not.
+- `@router.post unlink_account(linked_id: int, account: SignedIn, bind: Database) -> Response` — Unlink the member's linked account ``linked_id``; someone else's, or one already gone, is left be.
 
 ### `@dataclass class ChallengeRow`
 One open icon challenge on the page, with its expiry in the visitor's zone.

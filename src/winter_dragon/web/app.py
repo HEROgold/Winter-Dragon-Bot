@@ -45,7 +45,8 @@ def create_app(  # noqa: PLR0913 - every collaborator the app runs with is passe
     """Return the dashboard on the database ``bind``, its session cookie signed with ``session_secret``.
 
     ``lookup`` names the Discord IDs its pages show and is opened while the app runs; without one they show as plain IDs.
-    ``riot`` answers the Riot accounts page; without one the app asks Riot through a :class:`RiotClient` of its own.
+    ``riot`` answers the Riot accounts page and is opened while the app runs; without one the app asks Riot through a
+    :class:`RiotClient` of its own.
 
     Imports every cog first, so the data page knows each table the bot stores, and creates the tables it writes to.
     """
@@ -58,8 +59,7 @@ def create_app(  # noqa: PLR0913 - every collaborator the app runs with is passe
         async with AsyncExitStack() as stack:
             if lookup is not None:
                 await stack.enter_async_context(lookup)
-            if isinstance(riot_api, RiotClient):
-                await stack.enter_async_context(riot_api)
+            await stack.enter_async_context(riot_api)
             yield
 
     app = FastAPI(title="Winter Dragon", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)

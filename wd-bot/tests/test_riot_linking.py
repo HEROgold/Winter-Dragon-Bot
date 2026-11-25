@@ -203,6 +203,8 @@ async def test_an_expired_challenge_refuses_and_is_purged(bind: Engine, riot: Fa
         riot.set_icon(PUUID, challenge.icon_id)
         with pytest.raises(Refused, match="expired"):
             await check_challenge(session, riot, MEMBER, challenge.id, NOW + timedelta(minutes=11))
+        session.commit()
+    with Session(bind) as session:
         assert session.exec(select(IconChallenge)).all() == []
         assert list(linked_accounts(session, MEMBER)) == []
 
