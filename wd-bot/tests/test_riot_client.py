@@ -176,6 +176,12 @@ def test_platform_match_route(platform: Platform, route: RegionalRoute) -> None:
     assert platform.match_route is route
 
 
+def test_every_platform_has_a_route_and_label() -> None:
+    for platform in Platform:
+        assert isinstance(platform.match_route, RegionalRoute)
+        assert platform.label
+
+
 @pytest.mark.parametrize(
     ("text", "riot_id"), [("Name#EUW", RiotId("Name", "EUW")), (" Two Words # 1234 ", RiotId("Two Words", "1234"))]
 )
