@@ -6,7 +6,6 @@ lazy from typing import TYPE_CHECKING, override
 lazy from wd_discord.client import is_network_error
 lazy from wd_discord.entities.base import ClientBound, Entity, EntityStore, Partial
 lazy from wd_discord.entities.channel import Channel
-lazy from wd_discord.resources.channel import Channel as ChannelModel
 lazy from wd_discord.resources.guild.user_guild import UserGuild as UserGuildModel
 lazy from wd_discord.resources.user import User as UserModel
 lazy from wd_discord.resources.user.connection import Connection as ConnectionModel
@@ -47,12 +46,12 @@ class BaseUser(ClientBound):
 
         Doesn't write to the client's gateway :class:`~wd_discord.cache.StateCache`.
         """
-        return self._entity(await self.client.get(t"/users/{self.id}", reuse_response=reuse_response), UserModel, User)
+        return self._entity(await self.client.get(t"/users/{self.id}", reuse_response=reuse_response), User)
 
     async def dm(self) -> Channel | NetworkError:
         """POST /users/@me/channels - open the DM channel with this user, or return the one already open."""
         result = await self.client.post(t"/users/@me/channels", json={"recipient_id": str(self.id)})
-        return self._entity(result, ChannelModel, Channel)
+        return self._entity(result, Channel)
 
     async def send(
         self,
@@ -119,7 +118,7 @@ class CurrentUser(User):
             payload["avatar"] = str(avatar)
         if banner is not None:
             payload["banner"] = str(banner)
-        return self._entity(await self.client.patch(t"/users/@me", json=payload), UserModel, CurrentUser)
+        return self._entity(await self.client.patch(t"/users/@me", json=payload), CurrentUser)
 
 
 class PartialUser(BaseUser, Partial[User]):
@@ -183,7 +182,7 @@ class UserStore(EntityStore[PartialUser]):
 
         Needs the ``connections`` scope.
         """
-        return self._entities(await self.client.get(t"/users/@me/connections"), ConnectionModel, UserConnection)
+        return self._entities(await self.client.get(t"/users/@me/connections"), UserConnection)
 
     async def guilds(self) -> Generator[UserGuild] | NetworkError:
         """GET /users/@me/guilds - every guild the user behind the client's token is in.
@@ -196,7 +195,7 @@ class UserStore(EntityStore[PartialUser]):
             params = {"limit": str(MAX_GUILDS_PER_PAGE)}
             if found:
                 params["after"] = str(found[-1].id)
-            page = self._entities(await self.client.get(t"/users/@me/guilds", params=params), UserGuildModel, UserGuild)
+            page = self._entities(await self.client.get(t"/users/@me/guilds", params=params), UserGuild)
             if is_network_error(page):
                 return page
             batch = list(page)
@@ -206,7 +205,7 @@ class UserStore(EntityStore[PartialUser]):
 
     async def me(self) -> CurrentUser | NetworkError:
         """GET /users/@me - the user behind the client's token; the client's cache keeps it."""
-        me = self._entity(await self.client.get(t"/users/@me"), UserModel, CurrentUser)
+        me = self._entity(await self.client.get(t"/users/@me"), CurrentUser)
         if not is_network_error(me):
             self.client.cache.user = me.model
         return me
