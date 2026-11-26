@@ -88,7 +88,7 @@ Client-scoped access point for one resource kind.
 ### `@dataclass class Entity[M: DiscordModel](ClientBound)`
 A Discord object bound to the client that can act on it.
 
-- fields: model: M
+- fields: model: M, model_type: ClassVar[type[DiscordModel]]
 
 ### `@dataclass class Partial[E](ClientBound, ABC)`
 A Discord object known only by ID, which can act without fetching it first.

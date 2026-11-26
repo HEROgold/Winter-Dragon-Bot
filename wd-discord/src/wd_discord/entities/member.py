@@ -5,7 +5,7 @@ lazy from typing import TYPE_CHECKING, override
 
 lazy from wd_discord.audit import reason_headers
 lazy from wd_discord.client import is_network_error
-lazy from wd_discord.entities.base import ClientBound, Entity, Partial, no_content, parse
+lazy from wd_discord.entities.base import ClientBound, Entity, Partial, no_content
 lazy from wd_discord.entities.guild import PartialGuild
 lazy from wd_discord.entities.role import PartialRole
 lazy from wd_discord.entities.user import PartialUser, User
@@ -136,8 +136,7 @@ class BaseMember(ClientBound):
 
     def _member(self, result: RequestResult) -> Member | NetworkError:
         """Return the failure in ``result``, or its body as a :class:`Member` of this member's guild."""
-        parsed = parse(result, GuildMember)
-        return parsed if is_network_error(parsed) else Member(self.client, parsed, self.guild_id)
+        return self._entity(result, Member, self.guild_id)
 
 
 @dataclass(frozen=True)

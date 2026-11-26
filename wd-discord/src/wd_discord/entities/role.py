@@ -4,8 +4,7 @@ from dataclasses import dataclass
 lazy from typing import TYPE_CHECKING, override
 
 lazy from wd_discord.audit import reason_headers
-lazy from wd_discord.client import is_network_error
-lazy from wd_discord.entities.base import ClientBound, Entity, Partial, no_content, parse
+lazy from wd_discord.entities.base import ClientBound, Entity, Partial, no_content
 lazy from wd_discord.entities.guild import PartialGuild
 lazy from wd_discord.resources.guild import Role as RoleModel
 
@@ -60,8 +59,7 @@ class BaseRole(ClientBound):
 
     def _role(self, result: RequestResult) -> Role | NetworkError:
         """Return the failure in ``result``, or its body as a :class:`Role` of this role's guild."""
-        parsed = parse(result, RoleModel)
-        return parsed if is_network_error(parsed) else Role(self.client, parsed, self.guild_id)
+        return self._entity(result, Role, self.guild_id)
 
 
 @dataclass(frozen=True)
