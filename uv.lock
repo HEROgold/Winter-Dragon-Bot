@@ -1249,7 +1249,7 @@ wheels = [
 
 [[package]]
 name = "winter-dragon"
-version = "0.13.0"
+version = "1.0.0"
 source = { editable = "." }
 dependencies = [
     { name = "alembic" },
