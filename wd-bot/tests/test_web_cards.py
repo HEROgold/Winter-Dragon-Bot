@@ -14,7 +14,7 @@ from wd_discord.testing.payloads import GUILD_JSON
 from winter_dragon.cogs import import_cogs
 from winter_dragon.web import auth
 from winter_dragon.web.app import create_app
-from winter_dragon.web.cards import NO_SUCH_CARD
+from winter_dragon.web.card_access import NO_SUCH_CARD
 from winter_dragon.web.discord_lookup import DiscordLookup
 from winter_dragon.web.discord_oauth import Granted
 
