@@ -9,7 +9,7 @@ committing to the caller. A refusal raises :class:`~wd_errors.Refused` saying wh
 from datetime import datetime, timedelta
 lazy from dataclasses import dataclass
 lazy from enum import StrEnum
-lazy from typing import TYPE_CHECKING, ClassVar
+lazy from typing import TYPE_CHECKING, ClassVar, Protocol
 
 from sqlalchemy import BigInteger
 from sqlmodel import Field, Session, col, select
@@ -284,8 +284,15 @@ def apply_deadline(
     return changed
 
 
-def riot_ids_of(session: Session, players: Sequence[ClashEntryPlayer]) -> dict[int, str]:
-    """Return the Riot ID each confirmed player of ``players`` plays on, by user ID."""
+class HasAccount(Protocol):
+    """A member's place in an entry or the pool, with the linked account they play on."""
+
+    user_id: int
+    account_id: int | None
+
+
+def riot_ids_of(session: Session, players: Sequence[HasAccount]) -> dict[int, str]:
+    """Return the Riot ID each of ``players`` plays on, by user ID; a player without an account has none."""
     ids = [player.account_id for player in players if player.account_id is not None]
     if not ids:
         return {}

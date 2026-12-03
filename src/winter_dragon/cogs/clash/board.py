@@ -30,6 +30,8 @@ class BoardControls:
 
     enter: ComponentHandler
     """Asks a captain which team to enter into the day."""
+    pool: ComponentHandler
+    """Puts a member without a team in the day's pool."""
     confirm: ComponentHandler
     decline: ComponentHandler
     leave: ComponentHandler
@@ -42,6 +44,10 @@ class DayListing:
     day: ClashDay
     listed: Sequence[Listed]
     riot_ids: Mapping[int, str]
+    pool: Sequence[int] = ()
+    """The members in the pool that no team has taken: waiting for the draw, or on the bench once it is done."""
+    drawn: bool = False
+    """Whether the day's pool was drawn, which turns the pool into the bench."""
 
 
 def _player_line(player: ClashEntryPlayer, riot_ids: Mapping[int, str]) -> str:
@@ -76,7 +82,15 @@ def _day_block(
         lines.extend(_player_line(player, shown.riot_ids) for player in each.players)
         if each.open_spots:
             lines.append(f"Open spots: {each.open_spots}")
+    if shown.pool:
+        who = ", ".join(_pool_member(user_id, shown.riot_ids) for user_id in shown.pool)
+        lines.append(f"{'Bench' if shown.drawn else 'Pool'}: {who}")
     return block(*lines)
+
+
+def _pool_member(user_id: int, riot_ids: Mapping[int, str]) -> str:
+    playing = riot_ids.get(user_id)
+    return f"<@{user_id}>" + (f" plays {playing}" if playing else "")
 
 
 def _buttons(controls: BoardControls, day: ClashDay) -> ActionRow:
@@ -84,6 +98,7 @@ def _buttons(controls: BoardControls, day: ClashDay) -> ActionRow:
     return ActionRow(
         components=[
             Button(style=ButtonStyle.PRIMARY, label="Enter a team", custom_id=controls.enter.custom_id(day_id)),
+            Button(style=ButtonStyle.PRIMARY, label="Join the pool", custom_id=controls.pool.custom_id(day_id)),
             Button(style=ButtonStyle.SUCCESS, label="Confirm", custom_id=controls.confirm.custom_id(day_id)),
             Button(style=ButtonStyle.DANGER, label="Decline", custom_id=controls.decline.custom_id(day_id)),
             Button(style=ButtonStyle.SECONDARY, label="Leave", custom_id=controls.leave.custom_id(day_id)),
