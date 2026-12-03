@@ -194,6 +194,7 @@ class ModalSubmitFactory(Protocol):
         user: User | None = ...,
         guild_id: int | None = None,
         channel_id: int | None = None,
+        permissions: Permissions | None = None,
     ) -> ModalSubmitInteraction:
         """Build the interaction."""
         ...
@@ -201,7 +202,10 @@ class ModalSubmitFactory(Protocol):
 
 @pytest.fixture
 def make_modal_submit(discord_client: RecordingClient) -> ModalSubmitFactory:
-    """Return a builder for the submit of the modal ``custom_id`` with one text input per ``values`` entry."""
+    """Return a builder for the submit of the modal ``custom_id`` with one text input per ``values`` entry.
+
+    From a guild, ``user`` is a member holding ``permissions``.
+    """
 
     def build(
         custom_id: str,
@@ -210,6 +214,7 @@ def make_modal_submit(discord_client: RecordingClient) -> ModalSubmitFactory:
         user: User | None = ASKER,
         guild_id: int | None = None,
         channel_id: int | None = None,
+        permissions: Permissions | None = None,
     ) -> ModalSubmitInteraction:
         inputs = [{"type": 18, "component": {"type": 4, "custom_id": name, "value": value}} for name, value in values.items()]
         model = ModalSubmitInteractionModel(
@@ -218,7 +223,7 @@ def make_modal_submit(discord_client: RecordingClient) -> ModalSubmitFactory:
             type=InteractionType.MODAL_SUBMIT,
             token="tok",  # noqa: S106
             version=1,
-            **_sender(user, guild_id, channel_id, None),
+            **_sender(user, guild_id, channel_id, permissions),
             data=ModalSubmitData(custom_id=custom_id, components=inputs),
         )
         return ModalSubmitInteraction(discord_client, model)

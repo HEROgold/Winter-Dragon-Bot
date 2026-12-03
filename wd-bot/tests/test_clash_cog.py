@@ -1,16 +1,24 @@
-"""Unit tests: /clash link, which points a member at the dashboard's Riot accounts page (no network)."""
+"""Unit tests: /clash link, which points a member at the dashboard's Riot accounts page, and /clash setup, the settings panel (no network)."""
 
 from typing import TYPE_CHECKING
 
 import pytest
+from sqlmodel import Session
 from wd_bot.testing import detached_cog
+from wd_discord.permissions import Permissions
+from wd_discord.snowflake import Snowflake
 
+from winter_dragon.cogs.clash.cards import Setting
 from winter_dragon.cogs.clash.cog import Clash
+from winter_dragon.cogs.clash.settings import GuildClashSettings, PlacementStrategy, settings_of
 from winter_dragon.config import Settings
 
 
 if TYPE_CHECKING:
-    from conftest import InteractionFactory
+    from collections.abc import Generator
+
+    from conftest import ComponentInteractionFactory, InteractionFactory, ModalSubmitFactory
+    from sqlalchemy import Engine
     from wd_discord.testing import RecordingClient
 
 
@@ -45,3 +53,366 @@ async def test_link_refuses_without_a_dashboard(
     [response] = discord_client.interaction_responses()
     assert "dashboard" in str(response["data"])
     assert "components" not in response["data"]
+
+
+GUILD_ID = 77
+MANAGER = Permissions.MANAGE_GUILD
+SECTIONS = [
+    "Schedule",
+    "Registration",
+    "Tracking",
+    "Clash channel",
+    "Organiser role",
+    "Ping role",
+    "Placement",
+    "Confirmation deadline",
+    "Timestamps",
+    "Names and banner",
+]
+
+
+def _cog(engine: Engine, client: RecordingClient) -> Clash:
+    return detached_cog(Clash, engine=engine, client=client)
+
+
+def _nested(components: list[dict[str, object]]) -> Generator[dict[str, object]]:
+    """Yield every component of a message's JSON, nested ones included."""
+    for component in components:
+        yield component
+        yield from _nested(component.get("components", []))
+        if "accessory" in component:
+            yield from _nested([component["accessory"]])
+
+
+def _sent(client: RecordingClient) -> dict[str, object]:
+    """Return the last interaction response."""
+    return client.interaction_responses()[-1]
+
+
+def _panel_text(client: RecordingClient) -> str:
+    """Return every text the last response shows, one per line."""
+    data = _sent(client)["data"]
+    return "\n".join(c["content"] for c in _nested(data["components"]) if c["type"] == 10)
+
+
+def _stored(engine: Engine) -> GuildClashSettings:
+    with Session(engine) as session:
+        stored = settings_of(session, Snowflake(GUILD_ID))
+        session.expunge_all()
+    return stored
+
+
+def _button_for(client: RecordingClient, setting: str) -> dict[str, object]:
+    """Return the Change button of ``setting`` in the last response."""
+    return next(c for c in _nested(_sent(client)["data"]["components"]) if c.get("custom_id") == f"clash-set:{setting}")
+
+
+async def test_setup_shows_every_setting_with_a_button_only_to_the_invoker(
+    engine: Engine,
+    make_interaction: InteractionFactory,
+    discord_client: RecordingClient,
+) -> None:
+    interaction = make_interaction("setup", guild_id=GUILD_ID, permissions=MANAGER)
+
+    await Clash.setup.invoke(_cog(engine, discord_client), interaction, [])
+
+    response = _sent(discord_client)
+    assert response["data"]["flags"] & (1 << 6)
+    text = _panel_text(discord_client)
+    for title in SECTIONS:
+        assert f"**{title}**" in text
+    buttons = [c for c in _nested(response["data"]["components"]) if c["type"] == 2]
+    assert [button["custom_id"] for button in buttons] == [f"clash-set:{setting.value}" for setting in Setting]
+
+
+async def test_setup_starts_with_everything_off_and_the_default_naming_pattern(
+    engine: Engine,
+    make_interaction: InteractionFactory,
+    discord_client: RecordingClient,
+) -> None:
+    interaction = make_interaction("setup", guild_id=GUILD_ID, permissions=MANAGER)
+
+    await Clash.setup.invoke(_cog(engine, discord_client), interaction, [])
+
+    text = _panel_text(discord_client)
+    assert text.count("Off.") == 3
+    assert "`{clash} Day {n}`" in text
+    assert "Automatic draw" in text
+    assert _button_for(discord_client, "schedule")["label"] == "Turn on"
+
+
+async def test_only_members_who_may_manage_the_server_open_the_panel(
+    engine: Engine,
+    make_interaction: InteractionFactory,
+    discord_client: RecordingClient,
+) -> None:
+    interaction = make_interaction("setup", guild_id=GUILD_ID, permissions=Permissions.SEND_MESSAGES)
+
+    await Clash.setup.invoke(_cog(engine, discord_client), interaction, [])
+
+    assert "Manage Server" in _sent(discord_client)["data"]["content"]
+    assert "components" not in _sent(discord_client)["data"]
+
+
+@pytest.mark.parametrize(
+    ("setting", "column"),
+    [("schedule", "schedule_enabled"), ("registration", "registration_enabled"), ("tracking", "tracking_enabled")],
+)
+async def test_each_toggle_changes_alone(
+    setting: str,
+    column: str,
+    engine: Engine,
+    make_component_interaction: ComponentInteractionFactory,
+    discord_client: RecordingClient,
+) -> None:
+    cog = _cog(engine, discord_client)
+    click = make_component_interaction(f"clash-set:{setting}", guild_id=GUILD_ID, permissions=MANAGER)
+
+    await Clash.change_button.invoke(cog, click, [setting])
+
+    stored = _stored(engine)
+    flags = {"schedule_enabled", "registration_enabled", "tracking_enabled"}
+    assert getattr(stored, column) is True
+    assert [flag for flag in flags - {column} if getattr(stored, flag)] == []
+    assert _sent(discord_client)["type"] == 7
+    assert _button_for(discord_client, setting)["label"] == "Turn off"
+
+    await Clash.change_button.invoke(cog, click, [setting])
+
+    assert getattr(_stored(engine), column) is False
+
+
+async def test_timestamps_start_on_and_toggle(
+    engine: Engine,
+    make_component_interaction: ComponentInteractionFactory,
+    discord_client: RecordingClient,
+) -> None:
+    assert _stored(engine).timestamps is True
+    click = make_component_interaction("clash-set:timestamps", guild_id=GUILD_ID, permissions=MANAGER)
+
+    await Clash.change_button.invoke(_cog(engine, discord_client), click, ["timestamps"])
+
+    assert _stored(engine).timestamps is False
+    assert "UTC" in _panel_text(discord_client)
+
+
+@pytest.mark.parametrize(
+    ("setting", "menu_type", "column"),
+    [("channel", 8, "channel_id"), ("organiser", 6, "organiser_role_id"), ("ping", 6, "ping_role_id")],
+)
+async def test_channel_and_role_settings_open_a_menu_and_store_the_pick_and_clear_it(
+    setting: str,
+    menu_type: int,
+    column: str,
+    engine: Engine,
+    make_component_interaction: ComponentInteractionFactory,
+    discord_client: RecordingClient,
+) -> None:
+    cog = _cog(engine, discord_client)
+
+    await Clash.change_button.invoke(
+        cog,
+        make_component_interaction(f"clash-set:{setting}", guild_id=GUILD_ID, permissions=MANAGER),
+        [setting],
+    )
+
+    [menu] = [c for c in _nested(_sent(discord_client)["data"]["components"]) if c["type"] == menu_type]
+    assert menu["custom_id"] == f"clash-pick:{setting}"
+    assert menu["min_values"] == 0
+
+    pick = make_component_interaction(f"clash-pick:{setting}", guild_id=GUILD_ID, permissions=MANAGER, values=["555"])
+    await Clash.pick_menu.invoke(cog, pick, [setting])
+
+    assert getattr(_stored(engine), column) == 555
+    assert f"{555}" in _panel_text(discord_client)
+
+    clear = make_component_interaction(f"clash-pick:{setting}", guild_id=GUILD_ID, permissions=MANAGER, values=[])
+    await Clash.pick_menu.invoke(cog, clear, [setting])
+
+    assert getattr(_stored(engine), column) is None
+
+
+async def test_the_picker_shows_the_current_choice_and_goes_back_to_the_panel(
+    engine: Engine,
+    make_component_interaction: ComponentInteractionFactory,
+    discord_client: RecordingClient,
+) -> None:
+    cog = _cog(engine, discord_client)
+    await Clash.pick_menu.invoke(
+        cog,
+        make_component_interaction("clash-pick:organiser", guild_id=GUILD_ID, permissions=MANAGER, values=["9"]),
+        ["organiser"],
+    )
+    await Clash.change_button.invoke(
+        cog,
+        make_component_interaction("clash-set:organiser", guild_id=GUILD_ID, permissions=MANAGER),
+        ["organiser"],
+    )
+
+    [menu] = [c for c in _nested(_sent(discord_client)["data"]["components"]) if c["type"] == 6]
+    assert menu["default_values"] == [{"id": "9", "type": "role"}]
+
+    await Clash.back_button.invoke(cog, make_component_interaction("clash-back", guild_id=GUILD_ID, permissions=MANAGER), [])
+
+    assert "**Clash channel**" in _panel_text(discord_client)
+
+
+async def test_placement_is_picked_from_the_three_strategies(
+    engine: Engine,
+    make_component_interaction: ComponentInteractionFactory,
+    discord_client: RecordingClient,
+) -> None:
+    cog = _cog(engine, discord_client)
+    await Clash.change_button.invoke(
+        cog,
+        make_component_interaction("clash-set:placement", guild_id=GUILD_ID, permissions=MANAGER),
+        ["placement"],
+    )
+    [menu] = [c for c in _nested(_sent(discord_client)["data"]["components"]) if c["type"] == 3]
+    assert [option["value"] for option in menu["options"]] == ["automatic", "approval", "captains_pick"]
+    assert [option["value"] for option in menu["options"] if option.get("default")] == ["automatic"]
+
+    pick = make_component_interaction("clash-pick:placement", guild_id=GUILD_ID, permissions=MANAGER, values=["captains_pick"])
+    await Clash.pick_menu.invoke(cog, pick, ["placement"])
+
+    assert _stored(engine).placement is PlacementStrategy.CAPTAINS_PICK
+    assert "Captains pick" in _panel_text(discord_client)
+
+    bad = make_component_interaction("clash-pick:placement", guild_id=GUILD_ID, permissions=MANAGER, values=["lottery"])
+    await Clash.pick_menu.invoke(cog, bad, ["placement"])
+
+    assert _stored(engine).placement is PlacementStrategy.CAPTAINS_PICK
+
+
+async def test_the_deadline_form_stores_hours_and_an_empty_one_goes_back_to_lock_in_opening(
+    engine: Engine,
+    make_component_interaction: ComponentInteractionFactory,
+    make_modal_submit: ModalSubmitFactory,
+    discord_client: RecordingClient,
+) -> None:
+    cog = _cog(engine, discord_client)
+    await Clash.change_button.invoke(
+        cog,
+        make_component_interaction("clash-set:deadline", guild_id=GUILD_ID, permissions=MANAGER),
+        ["deadline"],
+    )
+    assert _sent(discord_client)["type"] == 9
+
+    submit = make_modal_submit("clash-form:deadline", {"hours": "6"}, guild_id=GUILD_ID, permissions=MANAGER)
+    await Clash.form_submit.invoke(cog, submit, ["deadline"])
+    assert _stored(engine).deadline_hours_before == 6
+    assert "6 hours before lock-in opens" in _panel_text(discord_client)
+
+    await Clash.form_submit.invoke(
+        cog, make_modal_submit("clash-form:deadline", {"hours": ""}, guild_id=GUILD_ID, permissions=MANAGER), ["deadline"]
+    )
+    assert _stored(engine).deadline_hours_before is None
+    assert "When lock-in opens" in _panel_text(discord_client)
+
+
+@pytest.mark.parametrize("typed", ["soon", "-3", "169", "2.5"])
+async def test_the_deadline_form_refuses_what_is_not_a_number_of_hours(
+    typed: str,
+    engine: Engine,
+    make_modal_submit: ModalSubmitFactory,
+    discord_client: RecordingClient,
+) -> None:
+    submit = make_modal_submit("clash-form:deadline", {"hours": typed}, guild_id=GUILD_ID, permissions=MANAGER)
+
+    await Clash.form_submit.invoke(_cog(engine, discord_client), submit, ["deadline"])
+
+    assert "whole number of hours" in _sent(discord_client)["data"]["content"]
+    assert _stored(engine).deadline_hours_before is None
+
+
+async def test_the_format_form_stores_the_pattern_and_banner(
+    engine: Engine,
+    make_component_interaction: ComponentInteractionFactory,
+    make_modal_submit: ModalSubmitFactory,
+    discord_client: RecordingClient,
+) -> None:
+    cog = _cog(engine, discord_client)
+    await Clash.change_button.invoke(
+        cog,
+        make_component_interaction("clash-set:format", guild_id=GUILD_ID, permissions=MANAGER),
+        ["format"],
+    )
+    assert _sent(discord_client)["type"] == 9
+
+    values = {"pattern": "{clash}, day {n}", "banner": "https://example.com/clash.png"}
+    await Clash.form_submit.invoke(
+        cog, make_modal_submit("clash-form:format", values, guild_id=GUILD_ID, permissions=MANAGER), ["format"]
+    )
+
+    stored = _stored(engine)
+    assert (stored.naming_pattern, stored.banner_url) == ("{clash}, day {n}", "https://example.com/clash.png")
+    assert "`{clash}, day {n}`" in _panel_text(discord_client)
+
+    await Clash.form_submit.invoke(
+        cog,
+        make_modal_submit(
+            "clash-form:format", {"pattern": "{clash} Day {n}", "banner": ""}, guild_id=GUILD_ID, permissions=MANAGER
+        ),
+        ["format"],
+    )
+    assert _stored(engine).banner_url is None
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"pattern": "{clash} {day}", "banner": ""},
+        {"pattern": "{clash", "banner": ""},
+        {"pattern": "x" * 61, "banner": ""},
+        {"pattern": "{clash} {n}", "banner": "http://example.com/a.png"},
+        {"pattern": "{clash} {n}", "banner": "https://example.com/a b.png"},
+    ],
+)
+async def test_the_format_form_refuses_an_unusable_pattern_or_banner(
+    values: dict[str, str],
+    engine: Engine,
+    make_modal_submit: ModalSubmitFactory,
+    discord_client: RecordingClient,
+) -> None:
+    submit = make_modal_submit("clash-form:format", values, guild_id=GUILD_ID, permissions=MANAGER)
+
+    await Clash.form_submit.invoke(_cog(engine, discord_client), submit, ["format"])
+
+    assert "components" not in _sent(discord_client)["data"]
+    stored = _stored(engine)
+    assert (stored.naming_pattern, stored.banner_url) == ("{clash} Day {n}", None)
+
+
+async def test_a_member_who_may_not_manage_the_server_changes_nothing(
+    engine: Engine,
+    make_component_interaction: ComponentInteractionFactory,
+    make_modal_submit: ModalSubmitFactory,
+    discord_client: RecordingClient,
+) -> None:
+    cog = _cog(engine, discord_client)
+    click = make_component_interaction("clash-set:schedule", guild_id=GUILD_ID, permissions=Permissions.SEND_MESSAGES)
+    pick = make_component_interaction(
+        "clash-pick:channel", guild_id=GUILD_ID, permissions=Permissions.SEND_MESSAGES, values=["5"]
+    )
+    form = make_modal_submit("clash-form:deadline", {"hours": "3"}, guild_id=GUILD_ID, permissions=Permissions.SEND_MESSAGES)
+
+    await Clash.change_button.invoke(cog, click, ["schedule"])
+    await Clash.pick_menu.invoke(cog, pick, ["channel"])
+    await Clash.form_submit.invoke(cog, form, ["deadline"])
+
+    stored = _stored(engine)
+    assert (stored.schedule_enabled, stored.channel_id, stored.deadline_hours_before) == (False, None, None)
+    assert all("may manage the server" in response["data"]["content"] for response in discord_client.interaction_responses())
+
+
+async def test_settings_are_kept_per_guild(
+    engine: Engine,
+    make_component_interaction: ComponentInteractionFactory,
+    discord_client: RecordingClient,
+) -> None:
+    click = make_component_interaction("clash-set:schedule", guild_id=GUILD_ID, permissions=MANAGER)
+
+    await Clash.change_button.invoke(_cog(engine, discord_client), click, ["schedule"])
+
+    with Session(engine) as session:
+        assert settings_of(session, Snowflake(GUILD_ID + 1)).schedule_enabled is False

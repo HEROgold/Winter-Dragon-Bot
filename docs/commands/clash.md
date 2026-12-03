@@ -4,15 +4,16 @@
 
 League of Legends Clash.
 
-League of Legends Clash. For now it links the Riot accounts members play on, which Clash and Ranked tracking will follow.
+League of Legends Clash. Members link the Riot accounts they play on, and a server's admins set up which parts of Clash the server uses.
 
 ## Setup
 
-Members link their accounts on the dashboard's Riot accounts page, through the Riot connection on their Discord profile or with a profile icon. The bot needs a dashboard address set to link to.
+Members link their accounts on the dashboard's Riot accounts page, through the Riot connection on their Discord profile or with a profile icon. The bot needs a dashboard address set to link to. A member who may manage the server opens the settings panel with /clash setup.
 
 ## Commands
 
 - [`/clash link`](#link): Link your Riot account on the dashboard
+- [`/clash setup`](#setup): Open the Clash settings panel
 
 ## /clash link {#link}
 
@@ -29,3 +30,18 @@ It takes no options.
 
     > Link your Riot account on the dashboard, through the Riot connection on your Discord profile or with a profile icon. Linking opts you in to Winter Dragon collecting the account's Clash and ranked data; to opt out, unlink it there or delete its data on Your data.
     > [Link a Riot account] (a button that opens the dashboard's Riot accounts page)
+
+## /clash setup {#setup}
+
+Open the Clash settings panel.
+
+It takes no options.
+
+**Who can run it:** Members who may manage the server, in a server.
+
+!!! example "Example"
+    You type `/clash setup`.
+
+    The bot answers with a card with buttons; only you see it:
+
+    > A settings card with a section per setting and a button to change it: the schedule, registration and tracking toggles, the Clash channel, the organiser and ping roles, how members are placed, the confirmation deadline, timestamps, and the naming pattern and banner. Each change shows on the card at once.
