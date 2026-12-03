@@ -146,6 +146,21 @@ Announces Clashes in guilds: one post per Clash in the guild's Clash channel, an
 - `async announce(guild_id: Snowflake, platforms: Collection[Platform], now: datetime) -> None` — Post each Clash the guild's platforms have and make an event for each of its days, as of ``now``.
 - `async retract(guild_id: Snowflake, clash: Clash) -> None` — Delete the guild's post of ``clash`` and the events of its days, and forget them.
 
+## `winter_dragon.cogs.clash.board` — `src/winter_dragon/cogs/clash/board.py`
+The registration board: one message per Clash listing each day's teams, who confirmed, and the buttons to answer.
+
+- `registration_board(clash: Clash, days: Sequence[DayListing], settings: GuildClashSettings, controls: BoardControls, now: datetime, *, show_region: bool) -> Container` — Return the board of ``clash``: each day with its teams and members, and buttons while the day is still to come.
+
+### `@dataclass class BoardControls`
+The handlers behind the board's buttons; each carries the Clash day's ID.
+
+- fields: enter: ComponentHandler, confirm: ComponentHandler, decline: ComponentHandler, leave: ComponentHandler
+
+### `@dataclass class DayListing`
+One Clash day of the board: its entries, and the Riot ID each confirmed member plays on.
+
+- fields: day: ClashDay, listed: Sequence[Listed], riot_ids: Mapping[int, str]
+
 ## `winter_dragon.cogs.clash.cards` — `src/winter_dragon/cogs/clash/cards.py`
 The messages Clash shows: the setup panel and the pickers its Change buttons open.
 
@@ -192,6 +207,83 @@ Cog for League of Legends Clash.
 - `@Cog.component async pick_menu(interaction: ComponentInteraction, setting: str) -> None` — Store the channel, role or strategy chosen from a picker, and show the panel again.
 - `@Cog.component async back_button(interaction: ComponentInteraction) -> None` — Show the panel again, leaving the picker.
 - `@Cog.modal async form_submit(interaction: ModalSubmitInteraction, setting: str) -> None` — Store the deadline, or the naming pattern and banner, a form was submitted with, and show the panel again.
+
+## `winter_dragon.cogs.clash.registrar` — `src/winter_dragon/cogs/clash/registrar.py`
+Posts a guild's registration boards, edits them as entries change, and applies the confirmation deadline.
+
+### `class Registrar(LoggerMixin)`
+Keeps a guild's registration boards: one message per Clash, posted once and edited when what it shows changes.
+
+- `async run(guild_id: Snowflake, platforms: Collection[Platform], now: datetime) -> None` — Post a board for each Clash of the guild's platforms that has none, apply deadlines, and edit changed boards.
+- `async refresh(guild_id: Snowflake, clash: Clash, now: datetime, *, show_region: bool | None=None) -> None` — Edit the guild's board of ``clash`` when what it shows changed; a Clash without a board is left alone.
+
+## `winter_dragon.cogs.clash.registration` — `src/winter_dragon/cogs/clash/registration.py`
+Clash registration: the teams a guild enters into each Clash day, and which of their members play.
+
+- module names: TEAM_SIZE
+- `registration_of(session: Session, guild_id: Snowflake, clash: Clash) -> ClashRegistration | None` — Return the guild's registration for ``clash``, if it has one.
+- `deadline_of(day: ClashDay, settings: GuildClashSettings) -> datetime` — Return when members must have answered for ``day``: the set hours before lock-in opens, else when it opens.
+- `players_of(session: Session, entry: ClashEntry) -> list[ClashEntryPlayer]` — Return the members listed in ``entry``, in the order they were listed.
+- `listed_on(session: Session, registration: ClashRegistration, day: ClashDay) -> list[Listed]` — Return the entries of ``registration`` on ``day``, oldest first, each with its team and listed members.
+- `listing_of(session: Session, registration: ClashRegistration, day: ClashDay, user_id: Snowflake) -> tuple[Listed, ClashEntryPlayer]` — Return the entry of ``registration`` on ``day`` that lists ``user_id``, and their place in it.
+- `accounts_in(session: Session, user_id: Snowflake, platform: Platform) -> list[LinkedAccount]` — Return the accounts ``user_id`` linked that play on ``platform``.
+- `captained_teams(session: Session, captain_id: Snowflake) -> list[Team]` — Return the lasting teams ``captain_id`` leads, by name.
+- `require_answerable(day: ClashDay, settings: GuildClashSettings, now: datetime) -> None` — Refuse once the deadline for ``day`` has passed, or the day is called off.
+- `enter(session: Session, registration: ClashRegistration, day: ClashDay, team: Team, captain_id: Snowflake, settings: GuildClashSettings, now: datetime) -> ClashEntry` — Enter the lasting ``team`` into ``day`` and list each of its members as unanswered; return the entry.
+- `confirm(session: Session, player: ClashEntryPlayer, day: ClashDay, account: LinkedAccount, settings: GuildClashSettings, now: datetime) -> None` — Confirm ``player`` for ``day`` playing on ``account``.
+- `decline(session: Session, player: ClashEntryPlayer) -> None` — Mark ``player`` as not playing that day; their spot is open, and the board shows it.
+- `leave(session: Session, listed: Listed, player: ClashEntryPlayer) -> None` — Take ``player`` out of the entry, which opens their spot; an entry left without members is removed too.
+- `apply_deadline(session: Session, registration: ClashRegistration, days: Sequence[ClashDay], settings: GuildClashSettings, now: datetime) -> bool` — Decline every member who hasn't answered a day of ``registration`` past its deadline; return whether any did.
+- `riot_ids_of(session: Session, players: Sequence[ClashEntryPlayer]) -> dict[int, str]` — Return the Riot ID each confirmed player of ``players`` plays on, by user ID.
+
+### `class Confirmation(StrEnum)`
+What a listed member answered for one Clash day.
+
+- attributes: PENDING, CONFIRMED, DECLINED
+
+### `class ClashRegistration(LifecycleModel, table=True)`
+A guild's registration for one Clash: the board it posted, edited as entries change.
+
+- fields: ownership: ClassVar[Ownership], natural_key: ClassVar[tuple[str, ...]], guild_id: int, first_day_id: int,
+  channel_id: int, message_id: int, signature: str
+
+### `class ClashEntry(LifecycleModel, table=True)`
+A lasting team entered into one Clash day of a registration.
+
+- fields: ownership: ClassVar[Ownership], natural_key: ClassVar[tuple[str, ...]], registration_id: int, day_id: int,
+  team_id: int
+
+### `class ClashEntryPlayer(LifecycleModel, table=True)`
+A member listed in an entry, with their answer and the linked account they play on.
+
+- fields: ownership: ClassVar[Ownership], natural_key: ClassVar[tuple[str, ...]], entry_id: int, user_id: int,
+  confirmation: Confirmation, account_id: int | None
+
+### `@dataclass class Listed`
+An entry with its team and the members listed in it, for the board and for answering.
+
+- fields: entry: ClashEntry, team: Team, players: Sequence[ClashEntryPlayer]
+- `@property open_spots -> int` — How many of the team's five places nobody has taken: those with no member, or a member who declined.
+
+## `winter_dragon.cogs.clash.registration_cog` — `src/winter_dragon/cogs/clash/registration_cog.py`
+The registration board's cog: posts boards, applies the deadline, and answers the board's buttons.
+
+- exports: ClashRegistrations, Confirmation
+- module names: CHECK_MINUTES, MAX_MENU_OPTIONS
+
+### `class ClashRegistrations(Cog)`
+The registration boards of the guilds that turned registration on.
+
+- `@property controls -> BoardControls` — The handlers behind the board's buttons.
+- `@property registrar -> Registrar` — What posts and edits the boards.
+- `@Cog.periodic async check_boards() -> None` — Post and update the boards of every guild that turned registration on.
+- `async check(now: datetime) -> None` — Run one check as of ``now``.
+- `@Cog.component async enter_button(interaction: ComponentInteraction, day_id: str) -> None` — Offer a captain their lasting teams to enter into the day.
+- `@Cog.component async enter_pick(interaction: ComponentInteraction, day_id: str) -> None` — Enter the picked team into the day, listing its members for an answer.
+- `@Cog.component async confirm_button(interaction: ComponentInteraction, day_id: str) -> None` — Confirm the member for the day, asking which account they play on when they linked several in its region.
+- `@Cog.component async account_pick(interaction: ComponentInteraction, day_id: str) -> None` — Confirm the member for the day with the account they picked.
+- `@Cog.component async decline_button(interaction: ComponentInteraction, day_id: str) -> None` — Mark the member as not playing the day; the board shows it without pinging anyone.
+- `@Cog.component async leave_button(interaction: ComponentInteraction, day_id: str) -> None` — Take the member out of their team's entry for the day, which opens their spot.
 
 ## `winter_dragon.cogs.clash.schedule` — `src/winter_dragon/cogs/clash/schedule.py`
 The Clash schedule: the Clash days Riot lists, and what a guild posts and makes for them.
@@ -262,12 +354,12 @@ Where a Clash is as of now.
 Keeps the Clash days Riot lists, and has each guild that turned its schedule on announce them.
 
 ### `class ClashSchedule(Cog)`
-Asks Riot which Clashes are on, then has every guild that turned its schedule on announce them.
+Asks Riot which Clashes are on for every guild that uses Clash, then has each guild with its schedule on announce them.
 
 - `@property announcer -> Announcer` — What posts and makes the guilds' Clashes.
 - `riot() -> RiotClient` — Return the client the bot asks Riot with; tests replace it with a fake.
 - `@Cog.periodic async check_schedule() -> None` — Fetch the Clash days of every platform a scheduled guild's members play on, then announce them.
-- `async check(now: datetime) -> None` — Run one check as of ``now``.
+- `async check(now: datetime) -> None` — Run one check as of ``now``: fetch days for every guild that uses Clash, announce in those with a schedule.
 - `async fetch_days(platforms: Collection[Platform]) -> None` — Ask Riot for each platform's Clashes and store their days; a platform Riot can't answer keeps its stored days.
 
 ## `winter_dragon.cogs.clash.settings` — `src/winter_dragon/cogs/clash/settings.py`
@@ -293,6 +385,25 @@ One guild's Clash settings; ``id`` is the guild's. A guild without a row has eve
 - fields: ownership: ClassVar[Ownership], schedule_enabled: bool, registration_enabled: bool, tracking_enabled: bool,
   channel_id: int | None, organiser_role_id: int | None, ping_role_id: int | None, placement: PlacementStrategy,
   deadline_hours_before: int | None, timestamps: bool, banner_url: str | None, naming_pattern: str
+
+## `winter_dragon.cogs.clash.testing` — `src/winter_dragon/cogs/clash/testing.py`
+Test setup shared by the Clash tests: a stored Clash, linked members, teams, and button presses.
+
+- module names: GUILD, CHANNEL, BOARD_MESSAGE, NOW, DAY_ONE, DAY_TWO, LOCK_IN_ONE
+- `tournament(riot_id: int, day: str, start: datetime) -> ClashTournament` — Return Riot's Clash tournament ``riot_id``, the Worlds Clash day ``day``, that starts at ``start``.
+- `asker(user_id: int) -> User` — Return the Discord user ``user_id``, as the one who presses a button.
+- `link(engine: Engine, user_id: int, platform: Platform=Platform.EUW1, name: str='Player') -> int` — Link a Riot account of ``user_id`` on ``platform``, going by ``name``; return its ID.
+- `enable(engine: Engine, **changes: object) -> None` — Turn registration on for the test guild, with its Clash channel set, and apply ``changes`` to its settings.
+- `store_world_days(engine: Engine) -> tuple[int, int]` — Store the two days of the test Worlds Clash on EUW; return their IDs, first day first.
+- `make_team(engine: Engine, *members: int) -> int` — Create a lasting team led by the first of ``members``, and join the others to it; return its ID.
+- `nested(components: list[dict[str, Any]]) -> Generator[dict[str, Any]]` — Yield every component of ``components``, and the ones inside them.
+- `texts(components: list[dict[str, Any]]) -> str` — Return the text of every text display in ``components``.
+- `labels(components: list[dict[str, Any]]) -> list[str]` — Return the label of every button in ``components``.
+- `async posted(cog: ClashRegistrations, at: datetime=NOW) -> None` — Run one registration check as of ``at``.
+- `board_text(client: RecordingClient) -> str` — Return the text of the board as the bot last sent or edited it.
+- `refusal(client: RecordingClient) -> str` — Return what the bot last told the member: a refusal is an ephemeral reply.
+- `async click(cog: ClashRegistrations, handler: Any, make: Callable[..., ComponentInteraction], user_id: int, day: int, values: list[str] | None=None) -> None` — Have the member ``user_id`` press the button, or pick from the menu, ``handler`` of the day ``day``.
+- `async entered(engine: Engine, cog: ClashRegistrations, make: Callable[..., ComponentInteraction], day: int, *members: int) -> int` — Post the board, then have the first of ``members`` enter a new team of them into ``day``; return the team's ID.
 
 ## `winter_dragon.cogs.fuel` — `src/winter_dragon/cogs/fuel.py`
 The /fuel command group: log refuels, and graph fuel efficiency over time.
