@@ -91,7 +91,7 @@ PLATFORM_INFO = {
     Platform.LA2: (RegionalRoute.AMERICAS, "LAS"),
     Platform.ME1: (RegionalRoute.EUROPE, "ME"),
     Platform.NA1: (RegionalRoute.AMERICAS, "NA"),
-    Platform.OC1: (RegionalRoute.SEA, "OCE"),
+    Platform.OC1: (RegionalRoute.SEA, "OCE"),  # codespell:ignore oce
     Platform.RU: (RegionalRoute.EUROPE, "RU"),
     Platform.SG2: (RegionalRoute.SEA, "SEA"),
     Platform.TR1: (RegionalRoute.EUROPE, "TR"),
