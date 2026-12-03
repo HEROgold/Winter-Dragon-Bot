@@ -13,6 +13,7 @@ lazy from wd_discord.entities.invite import Invite
 lazy from wd_discord.entities.member import Member, PartialMember
 lazy from wd_discord.entities.presence import Presence
 lazy from wd_discord.entities.role import PartialRole, Role
+lazy from wd_discord.entities.scheduled_event import PartialScheduledEvent, ScheduledEvent
 lazy from wd_discord.entities.voice import VoiceState
 lazy from wd_discord.limits import MAX_MEMBERS_PER_PAGE
 lazy from wd_discord.permission_solver import PermissionSolver
@@ -46,6 +47,7 @@ if TYPE_CHECKING:
     from wd_discord.resources.guild import (
         DefaultMessageNotificationLevel,
         ExplicitContentFilterLevel,
+        GuildScheduledEventParams,
         IncidentsData,
         MFALevel,
         NSFWLevel,
@@ -300,6 +302,32 @@ class BaseGuild(ClientBound):
         return await self._stored(
             t"/guilds/{self.id}/roles", RoleModel, StateCache.store_roles, Role, self.id, reuse_response=reuse_response
         )
+
+    def scheduled_event(self, event_id: SnowflakeLike) -> PartialScheduledEvent:
+        """Return a handle on the scheduled event ``event_id`` of this guild, without fetching it."""
+        return PartialScheduledEvent(self.client, Snowflake.coerce(event_id), self.id)
+
+    async def fetch_scheduled_events(
+        self,
+        *,
+        with_user_count: bool = False,
+        reuse_response: bool = False,
+    ) -> Generator[ScheduledEvent] | NetworkError:
+        """GET /guilds/{guild_id}/scheduled-events - every scheduled event; ``with_user_count`` counts who is interested."""
+        params = {"with_user_count": "true"} if with_user_count else {}
+        result = await self.client.get(t"/guilds/{self.id}/scheduled-events", params=params, reuse_response=reuse_response)
+        return self._entities(result, ScheduledEvent)
+
+    async def create_scheduled_event(
+        self,
+        params: GuildScheduledEventParams,
+        *,
+        reason: Reason = None,
+    ) -> ScheduledEvent | NetworkError:
+        """POST /guilds/{guild_id}/scheduled-events - create a scheduled event; needs CREATE_EVENTS."""
+        route = t"/guilds/{self.id}/scheduled-events"
+        result = await self.client.post(route, json=params.to_json(), headers=reason_headers(reason))
+        return self._entity(result, ScheduledEvent)
 
     async def fetch_emojis(self, *, reuse_response: bool = False) -> Generator[Emoji] | NetworkError:
         """GET /guilds/{guild_id}/emojis - the guild's custom emojis.

@@ -17,6 +17,15 @@ lazy from wd_discord.resources.guild.member import GuildMember, GuildMemberFlags
 lazy from wd_discord.resources.guild.params import MemberParams
 lazy from wd_discord.resources.guild.partial_guild import PartialGuild
 lazy from wd_discord.resources.guild.role import Role, RoleColors, RoleTags
+lazy from wd_discord.resources.guild.scheduled_event import (
+    GuildScheduledEventParams,
+    ScheduledEvent,
+    ScheduledEventEntityType,
+    ScheduledEventMetadata,
+    ScheduledEventParams,
+    ScheduledEventPrivacyLevel,
+    ScheduledEventStatus,
+)
 lazy from wd_discord.resources.guild.sticker import Sticker, StickerFormatType, StickerType
 lazy from wd_discord.resources.guild.welcome_screen import WelcomeScreen, WelcomeScreenChannel
 
@@ -29,6 +38,7 @@ __all__ = [
     "GuildFeature",
     "GuildMember",
     "GuildMemberFlags",
+    "GuildScheduledEventParams",
     "IncidentsData",
     "MFALevel",
     "MemberParams",
@@ -38,6 +48,12 @@ __all__ = [
     "Role",
     "RoleColors",
     "RoleTags",
+    "ScheduledEvent",
+    "ScheduledEventEntityType",
+    "ScheduledEventMetadata",
+    "ScheduledEventParams",
+    "ScheduledEventPrivacyLevel",
+    "ScheduledEventStatus",
     "Sticker",
     "StickerFormatType",
     "StickerType",

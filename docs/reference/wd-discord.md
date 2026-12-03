@@ -7,18 +7,18 @@ Public names only — open the file when you need a body. Index: [API reference]
 
 ## `wd_discord` — `wd-discord/src/wd_discord/__init__.py`
 
-- exports: URLS, AnyGuildInteraction, AnyInteraction, ActivityType, ApiResponseError, Application, AuditLogReason,
+- exports: URLS, ActivityType, AnyGuildInteraction, AnyInteraction, ApiResponseError, Application, AuditLogReason,
   AutocompleteInteraction, BoundEvent, Channel, ChannelPinsUpdate, ChannelType, Client, Color, CommandInteraction,
   ComponentInteraction, CurrentUser, DiscordModel, Embed, EmbedField, Emoji, Entitlement, EventName, Gateway,
   GatewayActivity, GatewayBotInfo, GatewayGuild, GlobalCommand, Guild, GuildCommand, GuildCommandInteraction,
   GuildComponentInteraction, GuildCreate, GuildDelete, GuildEmojisUpdate, GuildStickersUpdate, Interaction, Invite,
   Member, MemberRemove, MembersChunk, Message, MessageDelete, MessageDeleteBulk, ModalSubmitInteraction, NetworkError,
   PartialChannel, PartialEmoji, PartialGlobalCommand, PartialGuild, PartialGuildCommand, PartialMember, PartialMessage,
-  PartialRole, PartialUser, PermissionOverwrite, Permissions, Presence, RawEvent, ReactionAdd, ReactionRemove,
-  ReactionRemoveAll, ReactionRemoveEmoji, Ready, Resolved, Role, Sentry, ShardManager, Snowflake, Status, Sticker, Team,
-  TeamMember, ThreadCreate, ThreadDelete, ThreadListSync, ThreadMember, ThreadMembersUpdate, Token, TokenType,
-  TypingStart, UnknownInteraction, User, VoiceChannelStartTimeUpdate, VoiceChannelStatusUpdate, VoiceState, bind,
-  is_gone, is_network_error, narrow_to_guild
+  PartialRole, PartialScheduledEvent, PartialUser, PermissionOverwrite, Permissions, Presence, RawEvent, ReactionAdd,
+  ReactionRemove, ReactionRemoveAll, ReactionRemoveEmoji, Ready, Resolved, Role, ScheduledEvent, Sentry, ShardManager,
+  Snowflake, Status, Sticker, Team, TeamMember, ThreadCreate, ThreadDelete, ThreadListSync, ThreadMember,
+  ThreadMembersUpdate, Token, TokenType, TypingStart, UnknownInteraction, User, VoiceChannelStartTimeUpdate,
+  VoiceChannelStatusUpdate, VoiceState, bind, is_gone, is_network_error, narrow_to_guild
 
 ## `wd_discord.audit` — `wd-discord/src/wd_discord/audit.py`
 Audit-log reasons (https://docs.discord.com/developers/resources/audit-log#audit-log-entry-object).
@@ -549,6 +549,12 @@ The attributes of a guild member to change; ``None`` clears what Discord lets cl
 - fields: nick: str | None, roles: list[str] | None, mute: bool | None, deaf: bool | None, channel_id: str | None,
   communication_disabled_until: str | None, flags: int | None
 
+### `class ScheduledEventPayload(TypedDict, total=False)`
+The settings of a guild scheduled event to create or change.
+
+- fields: name: str, description: str | None, scheduled_start_time: str, scheduled_end_time: str | None, privacy_level:
+  int, entity_type: int, channel_id: str | None, entity_metadata: dict[str, str] | None, status: int
+
 ### `class ChannelPayload(TypedDict, total=False)`
 The settings of a guild channel to create or change.
 
@@ -559,9 +565,9 @@ The settings of a guild channel to create or change.
 The keyword arguments accepted by :meth:`Client.request` and its convenience methods.
 
 - fields: content: RequestContent, data: RequestData, files: RequestFiles, json: JsonPayload | MessageData |
-  ChannelPayload | MemberPayload | OverwritePayload | list[JsonPayload], params: QueryParamTypes, headers: HeaderTypes,
-  cookies: CookieTypes, auth: AuthTypes | UseClientDefault, follow_redirects: bool | UseClientDefault, timeout:
-  TimeoutTypes | UseClientDefault, extensions: RequestExtensions
+  ChannelPayload | MemberPayload | ScheduledEventPayload | OverwritePayload | list[JsonPayload], params:
+  QueryParamTypes, headers: HeaderTypes, cookies: CookieTypes, auth: AuthTypes | UseClientDefault, follow_redirects:
+  bool | UseClientDefault, timeout: TimeoutTypes | UseClientDefault, extensions: RequestExtensions
 
 ## `wd_discord.permission_solver` — `wd-discord/src/wd_discord/permission_solver.py`
 Work out what a member may do in a guild or one of its channels, the way Discord does.
