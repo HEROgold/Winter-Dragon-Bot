@@ -30,6 +30,7 @@ lazy from .settings import (
     MAX_BANNER_URL_LENGTH,
     MAX_DEADLINE_HOURS,
     MAX_NAMING_PATTERN_LENGTH,
+    PlacementRule,
     PlacementStrategy,
     change_settings,
     is_naming_pattern,
@@ -262,6 +263,8 @@ class Clash(GroupCog, name="clash", description="League of Legends Clash"):
                 msg = "Pick one of the placement strategies."
                 raise Refused(msg)
             changes = {"placement": PlacementStrategy(values[0])}
+        elif chosen is Setting.RULES:
+            changes = {rule.column: rule.value in values for rule in PlacementRule}
         elif chosen in PICKED_COLUMNS:
             changes = {PICKED_COLUMNS[chosen]: int(values[0]) if values else None}
         else:

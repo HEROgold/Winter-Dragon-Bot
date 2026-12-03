@@ -57,6 +57,36 @@ class PlacementStrategy(StrEnum):
                 return "Captains with an open spot pick members from the pool themselves."
 
 
+class PlacementRule(StrEnum):
+    """A rule the automatic draw follows after the hard rule that members are placed only within their region."""
+
+    KEEP_TEAMS = "keep_teams"
+    BENCH_FIRST = "bench_first"
+
+    @property
+    def column(self) -> str:
+        """The settings column that switches the rule on or off."""
+        return self.value
+
+    @property
+    def label(self) -> str:
+        """The rule's name, as the setup panel shows it."""
+        match self:
+            case PlacementRule.KEEP_TEAMS:
+                return "Keep a captain's confirmed members together"
+            case PlacementRule.BENCH_FIRST:
+                return "Place the member benched longest first"
+
+    @property
+    def description(self) -> str:
+        """What the rule does, in one sentence."""
+        match self:
+            case PlacementRule.KEEP_TEAMS:
+                return "Pool members fill a team's open spots. Off, a team short of five is drawn again with the pool."
+            case PlacementRule.BENCH_FIRST:
+                return "Members who sat out the most Clash weeks are placed first. Off, the order is first come, first placed."
+
+
 class GuildClashSettings(DiscordKeyedModel, table=True):
     """One guild's Clash settings; ``id`` is the guild's. A guild without a row has every default."""
 
@@ -83,6 +113,14 @@ class GuildClashSettings(DiscordKeyedModel, table=True):
     """The picture shown on Clash posts and events; ``None`` for no picture."""
     naming_pattern: str = DEFAULT_NAMING_PATTERN
     """How a Clash day is named: ``{clash}`` is the Clash's name and ``{n}`` the day's number."""
+    keep_teams: bool = True
+    """Placement rule: a captain's confirmed members stay together, and the pool fills their open spots."""
+    bench_first: bool = True
+    """Placement rule: the member benched for the most Clash weeks is placed first."""
+
+    def rule_on(self, rule: PlacementRule) -> bool:
+        """Whether the guild follows ``rule``."""
+        return bool(getattr(self, rule.column))
 
 
 def settings_of(session: Session, guild_id: Snowflake) -> GuildClashSettings:

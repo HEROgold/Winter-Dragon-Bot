@@ -27,6 +27,8 @@ class TeamOrigin(StrEnum):
     VOICE_SPLIT = "voice split"
     TEXT_SPLIT = "text split"
     SOLO_TOURNAMENT = "solo tournament"
+    CLASH_POOL = "clash pool"
+    """Drawn from a Clash day's pool."""
 
 
 class Team(LifecycleModel, table=True):
