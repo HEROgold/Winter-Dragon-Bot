@@ -9,6 +9,7 @@ options of every command, who can run it, and an example of the bot's reply.
 - [`/autoreassign`](autoreassign.md): Give members who leave and rejoin the roles they had
 - [`/bot-commands`](bot-commands.md): Inspect and manage the bot's application commands
 - [`/channel-utils`](channel-utils.md): Manage channels
+- [`/clash`](clash.md): League of Legends Clash
 - [`/fuel`](fuel.md): Track your car's refuels and fuel efficiency
 - [`/invite`](invite.md): Invite the bot to your guild, or join its support guild
 - [`/reminder`](reminder.md): Set reminders for yourself

@@ -28,13 +28,15 @@ Every ``fetch`` and ``fetch_*`` asks Discord. Pass ``reuse_response=True`` to ac
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-lazy from typing import TYPE_CHECKING, Any, Protocol, TypeAliasType, cast
+lazy from types import get_original_bases
+lazy from typing import TYPE_CHECKING, Any, ClassVar, Protocol, TypeAliasType, cast, get_args, get_origin
 
 lazy from herogold.errors import with_known_exception
 
 lazy from wd_discord.client import is_network_error
 lazy from wd_discord.errors import ApiResponseError, JsonErrorCode
 lazy from wd_discord.log import get_logger
+lazy from wd_discord.models import DiscordModel
 lazy from wd_discord.snowflake import Snowflake
 
 
@@ -44,7 +46,6 @@ if TYPE_CHECKING:
     from httpxyz import Response
 
     from wd_discord.client import Client, NetworkError, RequestResult
-    from wd_discord.models import DiscordModel
     from wd_discord.snowflake import SnowflakeLike
 
 
@@ -120,27 +121,26 @@ class ClientBound:
 
     client: Client
 
-    # In reality[M: DiscordModel, E: Entity[M]]
-    def _entity[M: DiscordModel, E: Entity[Any]](
-        self,
-        result: RequestResult,
-        model: type[M],
-        entity: type[E],
-    ) -> E | NetworkError:
-        """Return the failure in ``result``, or its body validated as ``model`` and wrapped in ``entity``."""
-        parsed = parse(result, model)
-        return parsed if is_network_error(parsed) else entity(self.client, parsed)
+    def _entity[E: Entity[Any]](self, result: RequestResult, entity: type[E], *args: object) -> E | NetworkError:
+        """Return the failure in ``result``, or its body validated as ``entity``'s model and wrapped in ``entity``.
 
-    # In reality [M: DiscordModel, E: Entity[M]]
-    def _entities[M: DiscordModel, E: Entity[Any]](
+        ``args`` follow the model in ``entity``'s constructor (``self._entity(result, Role, guild_id)``).
+        """
+        parsed = parse(result, entity.model_type)
+        return parsed if is_network_error(parsed) else entity(self.client, parsed, *args)
+
+    def _entities[E: Entity[Any]](
         self,
         result: RequestResult,
-        model: type[M],
         entity: type[E],
+        *args: object,
     ) -> Generator[E] | NetworkError:
-        """Return the failure in ``result``, or each item of its JSON array as ``model`` wrapped in ``entity``."""
-        parsed = parse_all(result, model)
-        return parsed if is_network_error(parsed) else (entity(self.client, item) for item in parsed)
+        """Return the failure in ``result``, or each item of its JSON array as ``entity``'s model wrapped in ``entity``.
+
+        ``args`` follow the model in each ``entity``'s constructor.
+        """
+        parsed = parse_all(result, entity.model_type)
+        return parsed if is_network_error(parsed) else (entity(self.client, item, *args) for item in parsed)
 
     def _partial[P: Partial[Any]](
         self,
@@ -159,10 +159,40 @@ class Store(ClientBound):
 
 @dataclass(frozen=True)
 class Entity[M: DiscordModel](ClientBound):
-    """A Discord object bound to the client that can act on it."""
+    """A Discord object bound to the client that can act on it.
+
+    A subclass names its model once, as the type argument (``class User(Entity[UserModel])``); :attr:`model_type`
+    is read from it, so :meth:`ClientBound._entity` needs only the entity class.
+    """
 
     model: M
     """The low-level data this entity wraps."""
+
+    model_type: ClassVar[type[DiscordModel]]
+    """The model class this entity wraps: the type argument of its ``Entity[...]`` base, inherited by subclasses.
+
+    A class that is still generic (``class Interaction[M: InteractionModel](Entity[M])``) has none until a subclass
+    names a concrete model.
+    """
+
+    def __init_subclass__(cls, **kwargs: object) -> None:
+        """Set :attr:`model_type` from the subclass's ``Entity[...]`` base, if it names a concrete model."""
+        super().__init_subclass__(**kwargs)
+        model = _model_argument(cls)
+        if model is not None:
+            cls.model_type = model
+
+
+def _model_argument(cls: type) -> type[DiscordModel] | None:
+    """Return the concrete model ``cls`` passes to an ``Entity`` base, or ``None`` if it passes none (or a TypeVar)."""
+    for base in get_original_bases(cls):
+        origin = get_origin(base)
+        if not (isinstance(origin, type) and issubclass(origin, Entity)):
+            continue
+        for argument in get_args(base):
+            if isinstance(argument, type) and issubclass(argument, DiscordModel):
+                return argument
+    return None
 
 
 @dataclass(frozen=True)

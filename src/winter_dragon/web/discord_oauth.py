@@ -21,6 +21,10 @@ lazy from winter_dragon.web.settings import DashboardSettings
 
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable, Generator
+
+    from wd_discord.client import NetworkError
+    from wd_discord.entities.user import CurrentUser, UserConnection, UserGuild
     from wd_discord.resources.user.user import User
     from wd_discord.snowflake import Snowflake
 
@@ -30,6 +34,9 @@ CALLBACK_PATH = "/auth/discord/callback"
 
 SCOPES = f"{OAuthScopes.IDENTIFY} {OAuthScopes.GUILDS}"
 """What the dashboard asks for: who the member is, and which guilds they are in."""
+
+CONNECTIONS_SCOPES = f"{OAuthScopes.IDENTIFY} {OAuthScopes.CONNECTIONS}"
+"""What linking a Riot account through Discord asks for: who the member is, and the accounts they connected."""
 
 logger = get_logger(__name__)
 
@@ -42,9 +49,22 @@ class Granted:
     guild_ids: frozenset[Snowflake]
 
 
+@dataclass(frozen=True)
+class Connected:
+    """What reading a member's connections learned: who granted it, and the accounts they connected to Discord."""
+
+    user_id: Snowflake
+    connections: tuple[UserConnection, ...]
+
+
+def callback_url(path: str) -> URL:
+    """Return the callback URL at ``path`` under :attr:`DashboardSettings.public_url`."""
+    return URL(f"{DashboardSettings.public_url.rstrip('/')}{path}")
+
+
 def redirect_uri() -> URL:
-    """Return the callback URL Discord redirects to, under :attr:`DashboardSettings.public_url`."""
-    return URL(f"{DashboardSettings.public_url.rstrip('/')}{CALLBACK_PATH}")
+    """Return the sign-in callback URL Discord redirects to."""
+    return callback_url(CALLBACK_PATH)
 
 
 def authorization_url(state: str, *, silent: bool = True) -> URL:
@@ -53,35 +73,78 @@ def authorization_url(state: str, *, silent: bool = True) -> URL:
     A ``silent`` request (``prompt=none``) skips the consent page for a member who already approved the dashboard, and
     comes back with an error otherwise.
     """
+    return _authorize(state, SCOPES, redirect_uri(), prompt="none" if silent else "consent")
+
+
+def _authorize(state: str, scopes: str, redirect: URL, *, prompt: str) -> URL:
+    """Return the Discord page asking the user to grant ``scopes``, which sends ``state`` back to ``redirect``."""
     query = urlencode(
         {
             "response_type": "code",
             "client_id": ApplicationId.get(),
-            "scope": SCOPES,
+            "scope": scopes,
             "state": state,
-            "redirect_uri": redirect_uri(),
-            "prompt": "none" if silent else "consent",
+            "redirect_uri": redirect,
+            "prompt": prompt,
         },
     )
     return URL(f"{URLS().oauth2_authorize}?{query}")
 
 
-async def signed_in_user(code: str) -> Granted | None:
-    """Return the Discord user who authorized the dashboard with ``code``, and their guilds; ``None`` when Discord refused it.
+def connections_authorization_url(state: str, path: str) -> URL:
+    """Return the Discord page asking the member to share their connections, which sends ``state`` back to ``path``.
 
-    Exchanges ``code`` for an access token, reads the user it belongs to and their guilds, then revokes the token.
-    A failure to list the guilds still signs the member in, with no guilds.
+    Always shows the consent page, so the member sees that the dashboard asks for their connections.
+    """
+    return _authorize(state, CONNECTIONS_SCOPES, callback_url(path), prompt="consent")
+
+
+async def _read_once[T](code: str, redirect: URL, read: Callable[[Client], Awaitable[T]]) -> T | None:
+    """Exchange ``code`` for an access token, ``read`` with it, then revoke it at once (ADR 0006); the token is never kept.
+
+    Returns ``None`` when Discord refused the exchange.
     """
     credentials = client_credentials(ApplicationId.get(), Token(DashboardSettings.client_secret))
     async with Client(credentials, token_type=TokenType.BASIC) as application:
-        granted = await exchange_code(application, code, redirect_uri())
+        granted = await exchange_code(application, code, redirect)
         if is_network_error(granted):
             logger.warning(t"Discord refused the OAuth2 code exchange: {granted}")
             return None
         async with Client(granted.access_token, token_type=TokenType.BEARER) as user:
-            me = await user.users.me()
-            guilds = await user.users.guilds()
+            found = await read(user)
         await revoke_token(application, granted.access_token)
+    return found
+
+
+async def read_connections(code: str, path: str) -> Connected | None:
+    """Return who authorized ``code`` at the callback ``path``, and the accounts they connected; ``None`` on refusal."""
+
+    async def read(user: Client) -> tuple[CurrentUser | NetworkError, Generator[UserConnection] | NetworkError]:
+        return await user.users.me(), await user.users.connections()
+
+    found = await _read_once(code, callback_url(path), read)
+    if found is None:
+        return None
+    me, connections = found
+    if is_network_error(me) or is_network_error(connections):
+        logger.warning(t"Couldn't read the connections of a member: {me if is_network_error(me) else connections}")
+        return None
+    return Connected(me.id, tuple(connections))
+
+
+async def signed_in_user(code: str) -> Granted | None:
+    """Return the Discord user who authorized the dashboard with ``code``, and their guilds; ``None`` when Discord refused it.
+
+    A failure to list the guilds still signs the member in, with no guilds.
+    """
+
+    async def read(user: Client) -> tuple[CurrentUser | NetworkError, Generator[UserGuild] | NetworkError]:
+        return await user.users.me(), await user.users.guilds()
+
+    found = await _read_once(code, redirect_uri(), read)
+    if found is None:
+        return None
+    me, guilds = found
     if is_network_error(me):
         return None
     if is_network_error(guilds):

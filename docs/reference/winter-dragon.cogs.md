@@ -135,6 +135,16 @@ Moderation helpers for channels: removing a category with its channels, and lock
 - `@Cog.command async lock(interaction: GuildCommandInteraction, target: User | Role) -> None` — Deny ``target`` SEND_MESSAGES in the channel the command was used in.
 - `@Cog.command async unlock(interaction: GuildCommandInteraction, target: User | Role) -> None` — Stop denying ``target`` SEND_MESSAGES in the channel the command was used in.
 
+## `winter_dragon.cogs.clash.cog` — `src/winter_dragon/cogs/clash/cog.py`
+The /clash command group; for now, /clash link opens the dashboard page where members link Riot accounts.
+
+- module names: LINK_MESSAGE
+
+### `class Clash(GroupCog, name='clash', description='League of Legends Clash')`
+Cog for League of Legends Clash.
+
+- `@Cog.command async link(interaction: CommandInteraction) -> None` — Reply with a button that opens the dashboard's Riot accounts page.
+
 ## `winter_dragon.cogs.fuel` — `src/winter_dragon/cogs/fuel.py`
 The /fuel command group: log refuels, and graph fuel efficiency over time.
 
@@ -441,6 +451,234 @@ A reminder sent once, then soft-deleted.
 A reminder sent again every :attr:`repeat_every`, until removed.
 
 - fields: repeat_every: timedelta
+
+## `winter_dragon.cogs.riot.api` — `src/winter_dragon/cogs/riot/api.py`
+The parts of Riot's API answers the bot reads, named as Riot's DTOs are (https://developer.riotgames.com/apis).
+
+### `class RiotModel(BaseModel)`
+A part of a Riot API answer.
+
+- attributes: model_config
+
+### `class Account(RiotModel)`
+account-v1's ``AccountDto``: a Riot account and its current Riot ID.
+
+- fields: puuid: Puuid, game_name: str, tag_line: str
+- `@property riot_id -> RiotId` — The account's current Riot ID.
+
+### `class ActiveRegion(RiotModel)`
+account-v1's ``AccountRegionDTO``: the platform an account last played a game on.
+
+- fields: puuid: Puuid, game: str, region: str
+
+### `class Summoner(RiotModel)`
+summoner-v4's ``SummonerDTO``: an account's League of Legends profile on one platform.
+
+- fields: puuid: Puuid, profile_icon_id: int, summoner_level: int
+
+### `class LeagueEntry(RiotModel)`
+league-v4's ``LeagueEntryDTO``: an account's official rank in one ranked queue.
+
+- fields: queue_type: str, tier: str, rank: str, league_points: int, wins: int, losses: int
+
+### `class ClashPhase(RiotModel)`
+clash-v1's ``TournamentPhaseDto``: one Clash day.
+
+- fields: id: int, registration_time: datetime, start_time: datetime, cancelled: bool
+
+### `class ClashTournament(RiotModel)`
+clash-v1's ``TournamentDto``: one Clash, with its days.
+
+- fields: id: int, theme_id: int, name_key: str, name_key_secondary: str, schedule: list[ClashPhase]
+
+### `class ClashPlayer(RiotModel)`
+clash-v1's ``PlayerDto``: an account's place on a Clash team.
+
+- fields: puuid: Puuid, team_id: str | None, position: str, role: str
+
+### `class ClashTeam(RiotModel)`
+clash-v1's ``TeamDto``: a Clash team, as the client shows it.
+
+- fields: id: str, tournament_id: int, name: str, abbreviation: str, tier: int, players: list[ClashPlayer]
+
+### `class MatchMetadata(RiotModel)`
+match-v5's ``MetadataDto``.
+
+- fields: match_id: str, participants: list[Puuid]
+
+### `class Participant(RiotModel)`
+match-v5's ``ParticipantDto``: one player's game; only the fields the bot reads so far.
+
+- fields: puuid: Puuid, team_id: int, win: bool, champion_name: str, team_position: str, kills: int, deaths: int,
+  assists: int
+
+### `class MatchInfo(RiotModel)`
+match-v5's ``InfoDto``.
+
+- fields: game_creation: datetime, game_duration: int, queue_id: int, participants: list[Participant]
+
+### `class Match(RiotModel)`
+match-v5's ``MatchDto``: one game.
+
+- fields: metadata: MatchMetadata, info: MatchInfo
+
+## `winter_dragon.cogs.riot.client` — `src/winter_dragon/cogs/riot/client.py`
+Ask Riot's API about accounts, ranks, Clash and games.
+
+- module names: NOT_FOUND, LOL, KEY_HEADER, ACCOUNT, ACTIVE_REGION, SUMMONER, LEAGUE_ENTRIES, CLASH_TOURNAMENTS,
+  CLASH_PLAYERS, CLASH_TEAM, MATCH_IDS, MATCH
+
+### `class RiotUnavailable(BaseError)`
+Riot couldn't be asked, refused, or answered something unexpected; the message says which, for the user.
+
+### `class RiotApi(Protocol)`
+The Riot API calls features make; :class:`RiotClient` sends them, the fake client answers them in tests.
+
+- `async account_by_riot_id(riot_id: RiotId) -> Account | RiotUnavailable | None` — account-v1: the account going by ``riot_id`` now; ``None`` when no account does.
+- `async account_by_puuid(puuid: Puuid) -> Account | RiotUnavailable | None` — account-v1: the account ``puuid`` with its current Riot ID; ``None`` when Riot doesn't know it.
+- `async active_platform(puuid: Puuid) -> Platform | RiotUnavailable | None` — account-v1: the platform ``puuid`` last played League on; ``None`` when it never did, or Riot names another.
+- `async summoner(platform: Platform, puuid: Puuid) -> Summoner | RiotUnavailable | None` — summoner-v4: the League profile of ``puuid`` on ``platform``, with its profile icon.
+- `async league_entries(platform: Platform, puuid: Puuid) -> list[LeagueEntry] | RiotUnavailable` — league-v4: the official rank of ``puuid`` in each ranked queue it played on ``platform``.
+- `async clash_tournaments(platform: Platform) -> list[ClashTournament] | RiotUnavailable` — clash-v1: the active and upcoming Clashes on ``platform``.
+- `async clash_players(platform: Platform, puuid: Puuid) -> list[ClashPlayer] | RiotUnavailable` — clash-v1: the Clash teams ``puuid`` is on, on ``platform``.
+- `async clash_team(platform: Platform, team_id: str) -> ClashTeam | RiotUnavailable | None` — clash-v1: the Clash team ``team_id`` on ``platform``.
+- `async match_ids(platform: Platform, puuid: Puuid, *, queue: int | None=None, start: int=0, count: int=20, start_time: datetime | None=None) -> list[str] | RiotUnavailable` — match-v5: the IDs of the latest games of ``puuid``, newest first; filtered by ``queue`` and ``start_time``.
+- `async match(platform: Platform, match_id: str) -> Match | RiotUnavailable | None` — match-v5: the game ``match_id``, played on ``platform``.
+
+### `class RiotClient(LoggerMixin)`
+Asks Riot's API; use as ``async with RiotClient() as riot``.
+
+- `@with_known_exception async account_by_riot_id(riot_id: RiotId) -> Account | None` — account-v1: the account going by ``riot_id`` now; ``None`` when no account does.
+- `@with_known_exception async account_by_puuid(puuid: Puuid) -> Account | None` — account-v1: the account ``puuid`` with its current Riot ID; ``None`` when Riot doesn't know it.
+- `@with_known_exception async active_platform(puuid: Puuid) -> Platform | None` — account-v1: the platform ``puuid`` last played League on; ``None`` when it never did, or Riot names another.
+- `@with_known_exception async summoner(platform: Platform, puuid: Puuid) -> Summoner | None` — summoner-v4: the League profile of ``puuid`` on ``platform``, with its profile icon.
+- `@with_known_exception async league_entries(platform: Platform, puuid: Puuid) -> list[LeagueEntry]` — league-v4: the official rank of ``puuid`` in each ranked queue it played on ``platform``.
+- `@with_known_exception async clash_tournaments(platform: Platform) -> list[ClashTournament]` — clash-v1: the active and upcoming Clashes on ``platform``.
+- `@with_known_exception async clash_players(platform: Platform, puuid: Puuid) -> list[ClashPlayer]` — clash-v1: the Clash teams ``puuid`` is on, on ``platform``.
+- `@with_known_exception async clash_team(platform: Platform, team_id: str) -> ClashTeam | None` — clash-v1: the Clash team ``team_id`` on ``platform``.
+- `@with_known_exception async match_ids(platform: Platform, puuid: Puuid, *, queue: int | None=None, start: int=0, count: int=20, start_time: datetime | None=None) -> list[str]` — match-v5: the IDs of the latest games of ``puuid``, newest first; filtered by ``queue`` and ``start_time``.
+- `@with_known_exception async match(platform: Platform, match_id: str) -> Match | None` — match-v5: the game ``match_id``, played on ``platform``.
+
+## `winter_dragon.cogs.riot.cog` — `src/winter_dragon/cogs/riot/cog.py`
+Background upkeep of the Riot linking tables, which the bot runs whatever feature uses them.
+
+### `class RiotAccounts(Cog)`
+Deletes expired icon challenges for good, every :attr:`LinkingSettings.challenge_minutes` minutes.
+
+- `@Cog.periodic async purge_challenges() -> None` — Delete the icon challenges that expired.
+
+## `winter_dragon.cogs.riot.linking` — `src/winter_dragon/cogs/riot/linking.py`
+Linking a Riot account to a member, once they proved they own it.
+
+- module names: RIOT_CONNECTION, LINKING_PAGE
+- `async connected_accounts(riot: RiotApi, connections: Iterable[UserConnection]) -> list[ConnectedAccount]` — Return the League accounts behind the verified Riot connections among ``connections``, each once.
+- `linked_accounts(session: Session, user_id: int) -> Generator[LinkedAccount]` — Yield the member ``user_id``'s linked accounts, by Riot ID.
+- `is_linked(session: Session, user_id: int, puuid: Puuid) -> bool` — Whether the member ``user_id`` linked the account ``puuid``.
+- `link(session: Session, user_id: int, account: ConnectedAccount, proven_by: ProvenBy) -> LinkedAccount` — Link ``account`` to the member ``user_id``, proven by ``proven_by``; linking it again refreshes its Riot ID.
+- `unlink(session: Session, user_id: int, linked_id: int | None) -> bool` — Unlink the member ``user_id``'s linked account ``linked_id``; whether there was one. The caller commits.
+- `open_challenges(session: Session, user_id: int, now: datetime) -> Generator[IconChallenge]` — Yield the member ``user_id``'s icon challenges that haven't expired at ``now``, soonest to expire first.
+- `purge_expired_challenges(session: Session, now: datetime) -> int` — Delete every icon challenge expired at ``now``, for good; return how many. The caller commits.
+- `async start_challenge(session: Session, riot: RiotApi, user_id: int, riot_id: RiotId, now: datetime, dice: random.Random | None=None) -> IconChallenge` — Open an icon challenge for the account going by ``riot_id``, replacing the member's open one for it.
+- `async check_challenge(session: Session, riot: RiotApi, user_id: int, challenge_id: int | None, now: datetime) -> LinkedAccount` — Link the account of the member ``user_id``'s challenge ``challenge_id`` if it wears the challenge's icon at ``now``.
+
+### `class LinkingSettings`
+Settings for linking Riot accounts, in their ``cogs.ini`` section.
+
+- attributes: challenge_minutes, last_starter_icon, icon_url
+
+### `class ProvenBy(StrEnum)`
+How a member proved they own a linked account.
+
+- attributes: DISCORD_CONNECTION, ICON_CHALLENGE
+- `@property label -> str` — The proof in words, as the dashboard shows it.
+
+### `class RiotAccountRow(LifecycleModel)`
+What a linked account and an open icon challenge share: the member who owns it, and the Riot account it names.
+
+- fields: ownership: ClassVar[Ownership], natural_key: ClassVar[tuple[str, ...]], user_id: int, puuid: str, game_name:
+  str, tag_line: str, platform: Platform
+- `@property riot_id -> RiotId` — The account's Riot ID, as Riot last spelled it.
+- `@property connected -> ConnectedAccount` — The account this row names.
+
+### `class LinkedAccount(RiotAccountRow, table=True)`
+A Riot account a member proved is theirs; Clash and Ranked tracking follow it. ``user_id`` owns it.
+
+- fields: proven_by: ProvenBy
+
+### `class IconChallenge(RiotAccountRow, table=True)`
+An open icon challenge: the member links the account once it wears ``icon_id``, before ``expires_at``.
+
+- fields: icon_id: int, expires_at: datetime
+
+### `@dataclass class ConnectedAccount`
+A Riot account read from Riot, ready to link: who it is now, and where it plays.
+
+- fields: puuid: Puuid, riot_id: RiotId, platform: Platform
+
+## `winter_dragon.cogs.riot.routing` — `src/winter_dragon/cogs/riot/routing.py`
+Where a Riot API call goes: platforms, regional routes, and the Riot ID players are known by.
+
+- module names: PUUID_LENGTH, GAME_NAME_LENGTH, TAG_LINE_LENGTH, PLATFORM_INFO
+- `type Puuid = str`
+- `is_puuid(value: str) -> bool` — Whether ``value`` has the shape of a PUUID: 78 characters of letters, digits, ``-`` and ``_``.
+
+### `class RegionalRoute(StrEnum)`
+A cluster of platforms; account-v1 and match-v5 are routed to one.
+
+- attributes: AMERICAS, ASIA, EUROPE, SEA
+- `@property host -> str` — The route's API host.
+
+### `class Platform(StrEnum)`
+A League of Legends server; summoner-v4, league-v4 and clash-v1 are routed to the account's platform.
+
+- attributes: BR1, EUN1, EUW1, JP1, KR, LA1, LA2, ME1, NA1, OC1, RU, SG2, TR1, TW2, VN2
+- `@classmethod parse(value: str) -> Self | None` — Return the platform named ``value`` in any case, as account-v1's region endpoint gives it; ``None`` if unknown.
+- `@property host -> str` — The platform's API host.
+- `@property match_route -> RegionalRoute` — The regional route match-v5 answers this platform's games on.
+- `@property label -> str` — The server's short name players know, such as ``EUW``.
+
+### `@dataclass class RiotId`
+The name a player goes by, ``game_name#tag_line``; it can change, the PUUID can't.
+
+- fields: game_name: str, tag_line: str
+- `@classmethod parse(text: str) -> Self | None` — Return the Riot ID typed as ``Name#TAG``, or ``None`` when ``text`` isn't one.
+- `matches(other: RiotId) -> bool` — Whether ``other`` names the same player; Riot IDs ignore case.
+
+## `winter_dragon.cogs.riot.settings` — `src/winter_dragon/cogs/riot/settings.py`
+Settings for the Riot API client, in its ``cogs.ini`` section.
+
+### `class RiotSettings`
+The bot's Riot API key, and how it talks to Riot.
+
+- attributes: api_key, account_route, request_timeout
+
+## `winter_dragon.cogs.riot.testing` — `src/winter_dragon/cogs/riot/testing.py`
+A :class:`~winter_dragon.cogs.riot.client.RiotApi` that answers from memory, so no test calls Riot.
+
+### `@dataclass class FakeAccount`
+One account the fake knows: the account as account-v1 answers it, the platform it plays on, and its icon.
+
+- fields: account: Account, platform: Platform, icon: int
+
+### `@dataclass class FakeRiotClient`
+Answers Riot API calls from what it was loaded with; with ``down`` set, every call is :class:`RiotUnavailable`.
+
+- fields: down: bool, accounts: dict[Puuid, FakeAccount], league: dict[Puuid, list[LeagueEntry]], tournaments:
+  dict[Platform, list[ClashTournament]], clash_players_by_puuid: dict[Puuid, list[ClashPlayer]], teams: dict[str,
+  ClashTeam], matches: dict[str, Match]
+- `add_account(puuid: Puuid, riot_id: RiotId, platform: Platform, *, icon: int=0) -> None` — Know the account ``puuid``, going by ``riot_id`` and playing on ``platform`` with profile icon ``icon``.
+- `set_icon(puuid: Puuid, icon: int) -> None` — Change the profile icon of the account ``puuid``, as its player does in the client.
+- `rename(puuid: Puuid, riot_id: RiotId) -> None` — Change the Riot ID of the account ``puuid``.
+- `async account_by_riot_id(riot_id: RiotId) -> Account | RiotUnavailable | None` — Return the known account going by ``riot_id``, in any case.
+- `async account_by_puuid(puuid: Puuid) -> Account | RiotUnavailable | None` — Return the known account ``puuid``.
+- `async active_platform(puuid: Puuid) -> Platform | RiotUnavailable | None` — Return the platform the known account ``puuid`` plays on.
+- `async summoner(platform: Platform, puuid: Puuid) -> Summoner | RiotUnavailable | None` — Return the known account's profile, when it plays on ``platform``.
+- `async league_entries(platform: Platform, puuid: Puuid) -> list[LeagueEntry] | RiotUnavailable` — Return the entries loaded for ``puuid``.
+- `async clash_tournaments(platform: Platform) -> list[ClashTournament] | RiotUnavailable` — Return the Clashes loaded for ``platform``.
+- `async clash_players(platform: Platform, puuid: Puuid) -> list[ClashPlayer] | RiotUnavailable` — Return the Clash team places loaded for ``puuid``.
+- `async clash_team(platform: Platform, team_id: str) -> ClashTeam | RiotUnavailable | None` — Return the Clash team loaded as ``team_id``.
+- `async match_ids(platform: Platform, puuid: Puuid, *, queue: int | None=None, start: int=0, count: int=20, start_time: datetime | None=None) -> list[str] | RiotUnavailable` — Return the IDs of the loaded games ``puuid`` played, newest first, filtered as match-v5 filters them.
+- `async match(platform: Platform, match_id: str) -> Match | RiotUnavailable | None` — Return the game loaded as ``match_id``.
 
 ## `winter_dragon.cogs.stats` — `src/winter_dragon/cogs/stats.py`
 The /stats command group: a guild's member counts, shown on demand and as the names of locked voice channels.
