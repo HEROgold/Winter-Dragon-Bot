@@ -7,10 +7,14 @@ from wd_discord.components import (
     ActionRow,
     Button,
     ButtonStyle,
+    ChannelSelect,
     Container,
     MediaGallery,
     MediaGalleryItem,
+    RoleSelect,
     Section,
+    SelectDefault,
+    SelectDefaultType,
     SelectOption,
     Separator,
     SeparatorSpacing,
@@ -25,6 +29,8 @@ from wd_discord.components import (
 )
 from wd_discord.limits import MAX_MESSAGE_COMPONENTS, MAX_TEXT_DISPLAY_CHARACTERS
 from wd_discord.partial_emoji import PartialEmoji
+from wd_discord.permissions import ChannelType
+from wd_discord.snowflake import Snowflake
 
 
 def _button(custom_id: str) -> Button:
@@ -75,6 +81,36 @@ def test_action_row_holds_one_to_five_buttons() -> None:
 def test_user_select_serializes_as_type_5() -> None:
     dumped = UserSelect(custom_id="pick", placeholder="Members", max_values=25).model_dump(mode="json", exclude_none=True)
     assert dumped == {"type": 5, "custom_id": "pick", "placeholder": "Members", "max_values": 25, "disabled": False}
+
+
+def test_role_select_serializes_as_type_6_with_its_defaults() -> None:
+    select = RoleSelect(custom_id="role", default_values=[SelectDefault(id=Snowflake(7), type=SelectDefaultType.ROLE)])
+    dumped = select.model_dump(mode="json", exclude_none=True)
+    assert dumped == {
+        "type": 6,
+        "custom_id": "role",
+        "default_values": [{"id": "7", "type": "role"}],
+        "disabled": False,
+    }
+
+
+def test_channel_select_serializes_as_type_8_with_its_channel_types() -> None:
+    select = ChannelSelect(custom_id="channel", channel_types=[ChannelType.GUILD_TEXT, ChannelType.GUILD_ANNOUNCEMENT])
+    dumped = select.model_dump(mode="json", exclude_none=True)
+    assert dumped == {"type": 8, "custom_id": "channel", "channel_types": [0, 5], "disabled": False}
+
+
+def test_role_and_channel_selects_must_be_alone_in_their_action_row() -> None:
+    for select in (RoleSelect(custom_id="role"), ChannelSelect(custom_id="channel")):
+        assert ActionRow(components=[select]).components == [select]
+        with pytest.raises(ValidationError, match="A select menu must be alone in its action row"):
+            ActionRow(components=[select, _button("a")])
+
+
+def test_components_payload_rejects_a_custom_id_shared_with_a_role_select() -> None:
+    rows = [ActionRow(components=[RoleSelect(custom_id="same")]), ActionRow(components=[_button("same")])]
+    with pytest.raises(ValueError, match=r"duplicated: \['same'\]"):
+        components_payload(rows)
 
 
 def test_a_select_must_be_alone_in_its_action_row() -> None:
