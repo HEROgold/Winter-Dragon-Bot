@@ -14,9 +14,9 @@ from wd_discord.testing.payloads import GUILD_JSON
 from winter_dragon.cogs import import_cogs
 from winter_dragon.web import auth
 from winter_dragon.web.app import create_app
+from winter_dragon.web.cards import NO_SUCH_CARD
 from winter_dragon.web.discord_lookup import DiscordLookup
 from winter_dragon.web.discord_oauth import Granted
-from winter_dragon.web.cards import NO_SUCH_CARD
 
 
 VIEWER = User.model_validate(user_json(id="42", username="frostbyte", global_name="Frost"))
@@ -36,8 +36,9 @@ def listed(guild_id: int) -> dict[str, object]:
 def discord() -> RecordingClient:
     client = RecordingClient()
     client.reply("GET", "/users/@me/guilds", [listed(7)])
-    client.reply("GET", "/guilds/7", {**GUILD_JSON, "id": "7", "name": "Frost Guild", "owner_id": OWNER})
-    client.reply("GET", "/guilds/7/roles", [role_json(id="7", name="@everyone", permissions="1024"), role_json()])
+    roles = [role_json(id="7", name="@everyone", permissions="1024"), role_json()]
+    client.reply("GET", "/guilds/7", {**GUILD_JSON, "id": "7", "name": "Frost Guild", "owner_id": OWNER, "roles": roles})
+    client.reply("GET", "/guilds/7/roles", roles)
     client.reply("GET", "/users/42/guilds", [listed(7)])
     client.reply("GET", f"/users/{STRANGER}", user_json(id=STRANGER, username="stranger", global_name="Stranger"))
     client.reply("GET", "/guilds/7/members/42", member_json(user=user_json(id="42")))

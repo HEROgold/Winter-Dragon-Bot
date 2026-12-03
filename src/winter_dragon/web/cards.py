@@ -16,12 +16,13 @@ lazy from fastapi import Request, status
 lazy from sqlmodel import Session
 lazy from starlette.concurrency import run_in_threadpool
 lazy from starlette.responses import Response
+lazy from wd_discord.permission_solver import PermissionSolver
+lazy from wd_discord.permissions import Permissions
 lazy from wd_discord.snowflake import Snowflake
 
 lazy from winter_dragon.cogs.team.models import TeamKind
 lazy from winter_dragon.cogs.team.service import teams_of
 lazy from winter_dragon.web.accounts import SignedIn, session_id, signed_in
-lazy from winter_dragon.web.card_access import GuildMember, can_view_channel
 lazy from winter_dragon.web.discord_lookup import named_channel, named_guild, named_role, named_user
 lazy from winter_dragon.web.references import LookupStatus, Named, ReferenceKind, ReferenceLink, link
 lazy from winter_dragon.web.responses import Database, render, see_other
@@ -29,6 +30,7 @@ lazy from winter_dragon.web.responses import Database, render, see_other
 
 if TYPE_CHECKING:
     from sqlalchemy import Engine
+    from wd_discord.entities.channel import Channel
 
     from winter_dragon.web.discord_lookup import DiscordLookup
 
@@ -220,20 +222,9 @@ async def channel_card(request: Request, channel_id: int, account: SignedIn) -> 
     return _show(request, Card(ReferenceKind.CHANNEL, named_channel(fetched).name or str(channel.id), None, facts, related))
 
 
-async def _may_see(opened: Opened, viewer: Snowflake, guild_id: Snowflake, channel: object) -> bool:
+async def _may_see(opened: Opened, viewer: Snowflake, guild_id: Snowflake, channel: Channel) -> bool:
     """Whether the viewer could see ``channel`` in Discord: they are in its guild and hold View Channel there."""
-    member, roles, guild = await asyncio.gather(
-        opened.lookup.member(guild_id, viewer),
-        opened.lookup.roles(guild_id),
-        opened.lookup.guild(guild_id),
-    )
-    if member.entity is None or roles.entity is None or guild.entity is None:
+    member, guild = await asyncio.gather(opened.lookup.member(guild_id, viewer), opened.lookup.guild(guild_id))
+    if member.entity is None or guild.entity is None:
         return False
-    who = GuildMember(
-        guild_id=guild_id,
-        owner_id=guild.entity.owner.id,
-        member_id=viewer,
-        member_roles=list(member.entity.model.roles),
-        role_permissions={role.id: role.permissions for role in roles.entity},
-    )
-    return can_view_channel(who, [overwrite.model for overwrite in channel.overwrites])  # type: ignore[attr-defined]  # ty: ignore[unresolved-attribute] - a Channel
+    return Permissions.VIEW_CHANNEL in PermissionSolver(guild.entity.model, member.entity.model).in_channel(channel.model)
