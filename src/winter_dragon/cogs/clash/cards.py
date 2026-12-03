@@ -24,13 +24,14 @@ lazy from wd_discord.permissions import ChannelType
 lazy from wd_discord.resources.guild.scheduled_event import MAX_EVENT_NAME_LENGTH
 lazy from wd_discord.snowflake import Snowflake
 
-lazy from winter_dragon.ui import Tone, block, card
+lazy from winter_dragon.ui import Mark, Tone, block, card
 
-lazy from .schedule import CANCELLED_MARK, DAY_NUMBER, clash_title
+lazy from .schedule import CANCELLED_MARK, DAY_NUMBER, ClashState, clash_title
 lazy from .settings import PlacementStrategy, clash_day_name
 
 
 if TYPE_CHECKING:
+    lazy from collections.abc import Sequence
     lazy from datetime import datetime
 
     lazy from wd_bot.components import ComponentHandler
@@ -293,3 +294,57 @@ def clash_post(clash: Clash, settings: GuildClashSettings, *, show_region: bool)
     body.append(block(f"## {clash.title}{region}", intro))
     body.extend(_day_block(clash, day, settings) for day in clash.days)
     return card(Tone.STOP if clash.cancelled else Tone.ACT, *body)
+
+
+@dataclass(frozen=True)
+class ScheduleEntry:
+    """One Clash of the schedule list, with where it is and whether the guild skips it."""
+
+    clash: Clash
+    state: ClashState
+    skipped: bool
+
+
+def _entry_block(entry: ScheduleEntry, settings: GuildClashSettings, *, show_region: bool) -> TextDisplay:
+    clash = entry.clash
+    mark = {ClashState.DONE: Mark.DONE, ClashState.NOW: Mark.HERE, ClashState.UPCOMING: Mark.NEXT}[entry.state]
+    region = f" ({clash.platform.label})" if show_region else ""
+    if entry.skipped:
+        head = f"{mark} ~~**{clash.title}{region}**~~ Skipped"
+    elif clash.cancelled:
+        head = f"{mark} **{clash.title}{region}** {CANCELLED_MARK}"
+    else:
+        head = f"{mark} **{clash.title}{region}**" + (" is on now" if entry.state is ClashState.NOW else "")
+    days = [
+        f"~~{day_name(clash, day, settings)}~~ {CANCELLED_MARK}"
+        if day.cancelled
+        else f"{day_name(clash, day, settings)}: {when(day.starts_at, settings)}"
+        for day in clash.days
+    ]
+    return block(head, *days)
+
+
+def schedule_card(
+    entries: Sequence[ScheduleEntry],
+    settings: GuildClashSettings,
+    skip: ComponentHandler,
+    *,
+    organiser: bool,
+) -> Container:
+    """Return the list of the season's Clashes: done ones, the one on now, and the ones to come.
+
+    An organiser gets a Skip button on each upcoming Clash, and Restore on one already skipped.
+    """
+    if not entries:
+        return card(Tone.WAIT, block("## Clash schedule", "No Clash found yet. The bot asks Riot every day."))
+    show_region = len({entry.clash.platform for entry in entries}) > 1
+    body: list[TextDisplay | Section] = [block("## Clash schedule")]
+    for entry in entries:
+        shown = _entry_block(entry, settings, show_region=show_region)
+        if organiser and entry.state is ClashState.UPCOMING:
+            label, style = ("Restore", ButtonStyle.SUCCESS) if entry.skipped else ("Skip", ButtonStyle.SECONDARY)
+            button = Button(style=style, label=label, custom_id=skip.custom_id(entry.clash.first.id or 0))
+            body.append(Section(components=[shown], accessory=button))
+        else:
+            body.append(shown)
+    return card(Tone.WAIT, *body)

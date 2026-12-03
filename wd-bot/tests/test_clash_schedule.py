@@ -8,14 +8,18 @@ from sqlmodel import Session, select
 from wd_bot.testing import detached_cog
 from wd_db.extension.lifecycle import alive
 from wd_discord.errors import ApiResponseError, JsonErrorCode
+from wd_discord.permissions import Permissions
 from wd_discord.testing import RecordingClient, member_json, message_json
 
+import winter_dragon.cogs.clash.cog as clash_cog
 from winter_dragon.cogs.clash.cards import clash_post, next_clash_line
+from winter_dragon.cogs.clash.cog import Clash
 from winter_dragon.cogs.clash.schedule import (
     ClashDay,
     ClashPost,
     ScheduledEventLink,
     ScheduleSettings,
+    SkippedClash,
     clash_title,
     group_clashes,
     open_clashes,
@@ -32,6 +36,7 @@ from winter_dragon.cogs.riot.testing import FakeRiotClient
 if TYPE_CHECKING:
     from collections.abc import Generator
 
+    from conftest import ComponentInteractionFactory, InteractionFactory
     from sqlalchemy import Engine
 
 GUILD = 77
@@ -103,8 +108,9 @@ def riot() -> FakeRiotClient:
 
 
 @pytest.fixture
-def discord() -> RecordingClient:
-    client = RecordingClient()
+def discord(discord_client: RecordingClient) -> RecordingClient:
+    """Return the client interactions are bound to, answering what a guild's schedule asks Discord."""
+    client = discord_client
     client.reply("GET", f"/guilds/{GUILD}/members/3", member_json())
     client.reply("POST", f"/channels/{CHANNEL}/messages", message_json(id="900", channel_id=str(CHANNEL)))
     client.reply_each("POST", f"/guilds/{GUILD}/scheduled-events", _event_json(501), _event_json(502))
@@ -198,7 +204,10 @@ async def test_a_check_posts_the_clash_and_makes_an_event_for_each_day(
     assert first.json["entity_metadata"] == {"location": ScheduleSettings.location}
     assert f"/channels/{GUILD}/{CHANNEL}/900" in first.json["description"]
     with Session(engine) as session:
-        assert [link.event_id for link in session.exec(select(ScheduledEventLink).order_by(ScheduledEventLink.day_id))] == [501, 502]
+        assert [link.event_id for link in session.exec(select(ScheduledEventLink).order_by(ScheduledEventLink.day_id))] == [
+            501,
+            502,
+        ]
         assert [post.message_id for post in session.exec(select(ClashPost))] == [900]
 
 
@@ -421,3 +430,316 @@ def test_a_clash_post_without_a_ping_role_or_banner_has_only_text(engine: Engine
     shown = clash_post(clash, GuildClashSettings(id=GUILD), show_region=False).model_dump(mode="json", exclude_none=True)
 
     assert {each["type"] for each in _nested([shown])} == {17, 10}
+
+
+# --- /clash schedule: the season's Clashes, and skipping one -------------------------------------------------------
+
+MANAGER = Permissions.MANAGE_GUILD
+ORGANISER_ROLE = 41
+LATER = NOW + timedelta(days=7)
+
+
+def _season(riot: FakeRiotClient) -> None:
+    """Know a Clash that is over, one that is on now, and one still to come, all on EUW."""
+    riot.tournaments[Platform.EUW1] = [
+        _tournament(11, "bard", "day_1", NOW - timedelta(days=20)),
+        _tournament(12, "bard", "day_2", NOW - timedelta(days=19)),
+        _tournament(21, "worlds", "day_1", NOW - timedelta(hours=1)),
+        _tournament(22, "worlds", "day_2", NOW + timedelta(days=1)),
+        _tournament(31, "zeri", "day_1", LATER),
+        _tournament(32, "zeri", "day_2", LATER + timedelta(days=1)),
+    ]
+
+
+def _clash_cog(engine: Engine, client: RecordingClient, monkeypatch: pytest.MonkeyPatch) -> Clash:
+    monkeypatch.setattr(clash_cog, "utc_now", lambda: NOW)
+    return detached_cog(Clash, engine=engine, client=client)
+
+
+def _last_card(client: RecordingClient) -> list[dict[str, Any]]:
+    """Return the components of the last message the bot sent or edited for an interaction."""
+    sent = [each for each in client.sent if each.path.startswith(("/webhooks/", "/interactions/"))]
+    assert sent, [(each.method, each.path) for each in client.sent][-8:]
+    body = sent[-1].json
+    return body["data"]["components"] if "data" in body else body["components"]
+
+
+def _buttons(components: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [each for each in _nested(components) if each["type"] == 2]
+
+
+async def _announced(engine: Engine, riot: FakeRiotClient, discord: RecordingClient, now: datetime = NOW) -> None:
+    """Run a check, so the season's open Clashes are posted and have their events."""
+    discord.reply_each(
+        "POST",
+        f"/guilds/{GUILD}/scheduled-events",
+        *(_event_json(600 + index) for index in range(1, 7)),
+    )
+    discord.reply_each(
+        "POST",
+        f"/channels/{CHANNEL}/messages",
+        *(message_json(id=str(900 + index), channel_id=str(CHANNEL)) for index in range(3)),
+    )
+    await _cog(engine, discord, riot).check(now)
+
+
+async def test_the_schedule_lists_done_current_and_coming_clashes(
+    engine: Engine,
+    riot: FakeRiotClient,
+    discord: RecordingClient,
+    make_interaction: InteractionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _season(riot)
+    _link(engine, 3, Platform.EUW1)
+    _enable(engine)
+    await _announced(engine, riot, discord)
+
+    await Clash.schedule.invoke(
+        _clash_cog(engine, discord, monkeypatch),
+        make_interaction("schedule", guild_id=GUILD, permissions=Permissions.SEND_MESSAGES),
+        [],
+    )
+
+    text = _texts(_last_card(discord))
+    lines = text.split("\n")
+    assert [line for line in lines if line.startswith(("●", "◉", "○"))] == [
+        "● **Bard Clash**",
+        "◉ **Worlds Clash** is on now",
+        "○ **Zeri Clash**",
+    ]
+    assert "Zeri Clash Day 2" in text
+    assert _buttons(_last_card(discord)) == []
+
+
+async def test_only_the_last_few_done_clashes_are_listed(
+    engine: Engine,
+    riot: FakeRiotClient,
+    discord: RecordingClient,
+    make_interaction: InteractionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    riot.tournaments[Platform.EUW1] = [
+        _tournament(index, f"cup{index}", "day_1", NOW - timedelta(days=30 * index)) for index in range(1, 6)
+    ]
+    _link(engine, 3, Platform.EUW1)
+    _enable(engine)
+    with Session(engine) as session:
+        store_days(session, Platform.EUW1, riot.tournaments[Platform.EUW1])
+        session.commit()
+
+    await Clash.schedule.invoke(
+        _clash_cog(engine, discord, monkeypatch),
+        make_interaction("schedule", guild_id=GUILD, permissions=MANAGER),
+        [],
+    )
+
+    listed = [line for line in _texts(_last_card(discord)).split("\n") if line.startswith("●")]
+    assert listed == ["● **Cup3 Clash**", "● **Cup2 Clash**", "● **Cup1 Clash**"]
+
+
+async def test_the_schedule_says_when_nothing_is_known(
+    engine: Engine,
+    make_interaction: InteractionFactory,
+    discord: RecordingClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await Clash.schedule.invoke(
+        _clash_cog(engine, discord, monkeypatch),
+        make_interaction("schedule", guild_id=GUILD, permissions=MANAGER),
+        [],
+    )
+
+    assert "No Clash found yet" in _texts(_last_card(discord))
+
+
+@pytest.mark.parametrize(
+    ("permissions", "roles", "gets_buttons"),
+    [(MANAGER, (), True), (Permissions.SEND_MESSAGES, (ORGANISER_ROLE,), True), (Permissions.SEND_MESSAGES, (), False)],
+)
+async def test_organisers_get_a_skip_button_on_each_coming_clash_and_others_do_not(
+    permissions: Permissions,
+    roles: tuple[int, ...],
+    gets_buttons: bool,  # noqa: FBT001 - the case's expectation
+    engine: Engine,
+    riot: FakeRiotClient,
+    discord: RecordingClient,
+    make_interaction: InteractionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _season(riot)
+    _link(engine, 3, Platform.EUW1)
+    _enable(engine, organiser_role_id=ORGANISER_ROLE)
+    await _announced(engine, riot, discord)
+
+    await Clash.schedule.invoke(
+        _clash_cog(engine, discord, monkeypatch),
+        make_interaction("schedule", guild_id=GUILD, permissions=permissions, roles=roles),
+        [],
+    )
+
+    buttons = _buttons(_last_card(discord))
+    assert [button["label"] for button in buttons] == (["Skip"] if gets_buttons else [])
+    if gets_buttons:
+        with Session(engine) as session:
+            zeri = next(
+                day for day in session.exec(alive(ClashDay)) if day.name_key == "zeri" and day.name_key_secondary == "day_1"
+            )
+        assert buttons[0]["custom_id"] == f"clash-skip:{zeri.id}"
+
+
+async def test_skipping_a_clash_takes_back_its_post_and_events(
+    engine: Engine,
+    riot: FakeRiotClient,
+    discord: RecordingClient,
+    make_interaction: InteractionFactory,
+    make_component_interaction: ComponentInteractionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _season(riot)
+    _link(engine, 3, Platform.EUW1)
+    _enable(engine)
+    await _announced(engine, riot, discord)
+    with Session(engine) as session:
+        zeri = next(
+            day for day in session.exec(alive(ClashDay)) if day.name_key == "zeri" and day.name_key_secondary == "day_1"
+        )
+        zeri_post = next(post for post in session.exec(alive(ClashPost)) if post.first_day_id == zeri.id)
+        zeri_events = [
+            link.event_id for link in session.exec(alive(ScheduledEventLink)) if link.day_id in {zeri.id, zeri.id + 1}
+        ]
+        zeri_id, post_id = zeri.id, zeri_post.message_id
+    discord.reply("DELETE", f"/channels/{CHANNEL}/messages/{post_id}", None, status=204)
+    for event_id in zeri_events:
+        discord.reply("DELETE", f"/guilds/{GUILD}/scheduled-events/{event_id}", None, status=204)
+    cog = _clash_cog(engine, discord, monkeypatch)
+    click = make_component_interaction(f"clash-skip:{zeri_id}", guild_id=GUILD, permissions=MANAGER)
+
+    await Clash.skip_button.invoke(cog, click, [str(zeri_id)])
+
+    assert len(discord.requests_to("DELETE", f"/channels/{CHANNEL}/messages/{post_id}")) == 1
+    assert sorted(len(discord.requests_to("DELETE", f"/guilds/{GUILD}/scheduled-events/{event}")) for event in zeri_events) == [
+        1,
+        1,
+    ]
+    with Session(engine) as session:
+        assert [skipped.first_day_id for skipped in session.exec(alive(SkippedClash))] == [zeri_id]
+        assert all(post.first_day_id != zeri_id for post in session.exec(alive(ClashPost)))
+        assert all(link.event_id not in zeri_events for link in session.exec(alive(ScheduledEventLink)))
+    text = _texts(_last_card(discord))
+    assert "~~**Zeri Clash**~~ Skipped" in text
+    assert [button["label"] for button in _buttons(_last_card(discord))] == ["Restore"]
+
+
+async def test_a_skipped_clash_gets_no_post_or_event_at_later_checks(
+    engine: Engine,
+    riot: FakeRiotClient,
+    discord: RecordingClient,
+) -> None:
+    riot.tournaments[Platform.EUW1] = [
+        _tournament(31, "zeri", "day_1", LATER),
+        _tournament(32, "zeri", "day_2", LATER + timedelta(days=1)),
+        *_worlds(),
+    ]
+    _link(engine, 3, Platform.EUW1)
+    _enable(engine)
+    cog = _cog(engine, discord, riot)
+    await cog.fetch_days({Platform.EUW1})
+    with Session(engine) as session:
+        zeri = next(day for day in session.exec(alive(ClashDay)) if day.name_key == "zeri" and day.riot_id == 31)
+        session.add(SkippedClash(guild_id=GUILD, first_day_id=zeri.id or 0))
+        session.commit()
+
+    await cog.check(NOW)
+
+    [post] = _posts(discord)
+    assert "Zeri" not in _texts(post.json["components"][0]["components"])
+    assert [event.json["name"] for event in _events(discord)] == ["Worlds Clash Day 1", "Worlds Clash Day 2"]
+
+
+async def test_restoring_a_skipped_clash_announces_it_again(
+    engine: Engine,
+    riot: FakeRiotClient,
+    discord: RecordingClient,
+    make_component_interaction: ComponentInteractionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _season(riot)
+    _link(engine, 3, Platform.EUW1)
+    _enable(engine)
+    await _announced(engine, riot, discord)
+    with Session(engine) as session:
+        zeri_id = next(day.id for day in session.exec(alive(ClashDay)) if day.name_key == "zeri" and day.riot_id == 31)
+    cog = _clash_cog(engine, discord, monkeypatch)
+    click = make_component_interaction(f"clash-skip:{zeri_id}", guild_id=GUILD, permissions=MANAGER)
+    await Clash.skip_button.invoke(cog, click, [str(zeri_id)])
+    posts_before, events_before = len(_posts(discord)), len(_events(discord))
+    discord.reply("POST", f"/channels/{CHANNEL}/messages", message_json(id="950", channel_id=str(CHANNEL)))
+
+    await Clash.skip_button.invoke(cog, click, [str(zeri_id)])
+
+    assert len(_posts(discord)) == posts_before + 1
+    assert len(_events(discord)) == events_before + 2
+    with Session(engine) as session:
+        assert list(session.exec(alive(SkippedClash))) == []
+    assert [button["label"] for button in _buttons(_last_card(discord))] == ["Skip"]
+
+
+async def test_only_organisers_skip_a_clash(
+    engine: Engine,
+    riot: FakeRiotClient,
+    discord: RecordingClient,
+    make_component_interaction: ComponentInteractionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _season(riot)
+    _link(engine, 3, Platform.EUW1)
+    _enable(engine)
+    await _announced(engine, riot, discord)
+    with Session(engine) as session:
+        zeri_id = next(day.id for day in session.exec(alive(ClashDay)) if day.name_key == "zeri" and day.riot_id == 31)
+    click = make_component_interaction(f"clash-skip:{zeri_id}", guild_id=GUILD, permissions=Permissions.SEND_MESSAGES)
+
+    await Clash.skip_button.invoke(_clash_cog(engine, discord, monkeypatch), click, [str(zeri_id)])
+
+    assert "Only organisers can skip a Clash" in discord.interaction_responses()[-1]["data"]["content"]
+    with Session(engine) as session:
+        assert list(session.exec(alive(SkippedClash))) == []
+    assert discord.requests_to("DELETE", f"/channels/{CHANNEL}/messages/902") == []
+
+
+@pytest.mark.parametrize(("day_name", "riot_id"), [("bard", 11), ("worlds", 21)])
+async def test_a_clash_that_has_begun_cannot_be_skipped(
+    day_name: str,
+    riot_id: int,
+    engine: Engine,
+    riot: FakeRiotClient,
+    discord: RecordingClient,
+    make_component_interaction: ComponentInteractionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _season(riot)
+    with Session(engine) as session:
+        store_days(session, Platform.EUW1, riot.tournaments[Platform.EUW1])
+        session.commit()
+        chosen = next(day.id for day in session.exec(alive(ClashDay)) if day.riot_id == riot_id)
+    click = make_component_interaction(f"clash-skip:{chosen}", guild_id=GUILD, permissions=MANAGER)
+
+    await Clash.skip_button.invoke(_clash_cog(engine, discord, monkeypatch), click, [str(chosen)])
+
+    assert "has begun" in discord.interaction_responses()[-1]["data"]["content"]
+    with Session(engine) as session:
+        assert list(session.exec(alive(SkippedClash))) == []
+
+
+async def test_a_clash_that_is_gone_cannot_be_skipped(
+    engine: Engine,
+    discord: RecordingClient,
+    make_component_interaction: ComponentInteractionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    click = make_component_interaction("clash-skip:999", guild_id=GUILD, permissions=MANAGER)
+
+    await Clash.skip_button.invoke(_clash_cog(engine, discord, monkeypatch), click, ["999"])
+
+    assert "gone" in discord.interaction_responses()[-1]["data"]["content"]

@@ -430,7 +430,9 @@ async def test_the_panel_shows_the_next_clash_the_bot_found(
     opens = datetime.now(UTC) + timedelta(days=3)
     phase = ClashPhase(id=1, registration_time=opens - timedelta(hours=1), start_time=opens)
     with Session(engine) as session:
-        store_days(session, Platform.EUW1, [ClashTournament(id=7, name_key="worlds", name_key_secondary="day_2", schedule=[phase])])
+        store_days(
+            session, Platform.EUW1, [ClashTournament(id=7, name_key="worlds", name_key_secondary="day_2", schedule=[phase])]
+        )
         session.commit()
     interaction = make_interaction("setup", guild_id=GUILD_ID, permissions=MANAGER)
 
