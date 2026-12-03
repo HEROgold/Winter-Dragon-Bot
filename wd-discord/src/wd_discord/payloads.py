@@ -62,6 +62,20 @@ class MemberPayload(TypedDict, total=False):
     flags: int | None
 
 
+class ScheduledEventPayload(TypedDict, total=False):
+    """The settings of a guild scheduled event to create or change."""
+
+    name: str
+    description: str | None
+    scheduled_start_time: str
+    scheduled_end_time: str | None
+    privacy_level: int
+    entity_type: int
+    channel_id: str | None
+    entity_metadata: dict[str, str] | None
+    status: int
+
+
 class ChannelPayload(TypedDict, total=False):
     """The settings of a guild channel to create or change."""
 
@@ -83,7 +97,15 @@ class RequestKwargs(TypedDict, total=False, closed=True):
     content: RequestContent
     data: RequestData
     files: RequestFiles
-    json: JsonPayload | MessageData | ChannelPayload | MemberPayload | OverwritePayload | list[JsonPayload]
+    json: (
+        JsonPayload
+        | MessageData
+        | ChannelPayload
+        | MemberPayload
+        | ScheduledEventPayload
+        | OverwritePayload
+        | list[JsonPayload]
+    )
     params: QueryParamTypes
     headers: HeaderTypes
     cookies: CookieTypes

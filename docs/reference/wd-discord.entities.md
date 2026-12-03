@@ -8,17 +8,18 @@ Public names only — open the file when you need a body. Index: [API reference]
 ## `wd_discord.entities` — `wd-discord/src/wd_discord/entities/__init__.py`
 
 - exports: AnyGuildInteraction, AnyInteraction, Application, AutocompleteInteraction, BaseChannel, BaseGlobalCommand,
-  BaseGuild, BaseGuildCommand, BaseMember, BaseMessage, BaseRole, BaseUser, BoundEvent, Channel, ChannelPinsUpdate,
-  ClientBound, CommandEntity, CommandInteraction, ComponentInteraction, CurrentApplication, CurrentUser, Emoji,
-  Entitlement, Entity, EntityStore, GatewayGuild, GlobalCommand, GlobalCommandStore, Guild, GuildCommand,
-  GuildCommandInteraction, GuildCommandStore, GuildComponentInteraction, GuildDelete, GuildEmojisUpdate,
+  BaseGuild, BaseGuildCommand, BaseMember, BaseMessage, BaseRole, BaseScheduledEvent, BaseUser, BoundEvent, Channel,
+  ChannelPinsUpdate, ClientBound, CommandEntity, CommandInteraction, ComponentInteraction, CurrentApplication,
+  CurrentUser, Emoji, Entitlement, Entity, EntityStore, GatewayGuild, GlobalCommand, GlobalCommandStore, Guild,
+  GuildCommand, GuildCommandInteraction, GuildCommandStore, GuildComponentInteraction, GuildDelete, GuildEmojisUpdate,
   GuildStickersUpdate, InGuild, Interaction, Invite, Member, MemberRemove, MembersChunk, Message, MessageDelete,
   MessageDeleteBulk, ModalSubmitInteraction, Partial, PartialChannel, PartialGlobalCommand, PartialGuild,
-  PartialGuildCommand, PartialMember, PartialMessage, PartialRole, PartialUser, PermissionOverwrite, PermissionTarget,
-  Presence, ReactionAdd, ReactionEmoji, ReactionRemove, ReactionRemoveAll, ReactionRemoveEmoji, Ready, Resolved, Role,
-  Sticker, Store, Team, TeamMember, ThreadCreate, ThreadDelete, ThreadListSync, ThreadMember, ThreadMembersUpdate,
-  TypingStart, UnknownInteraction, User, UserStore, VoiceChannelStartTimeUpdate, VoiceChannelStatusUpdate, VoiceState,
-  WelcomeScreen, WelcomeScreenChannel, bind, event_entities, narrow_to_guild
+  PartialGuildCommand, PartialMember, PartialMessage, PartialRole, PartialScheduledEvent, PartialUser,
+  PermissionOverwrite, PermissionTarget, Presence, ReactionAdd, ReactionEmoji, ReactionRemove, ReactionRemoveAll,
+  ReactionRemoveEmoji, Ready, Resolved, Role, ScheduledEvent, Sticker, Store, Team, TeamMember, ThreadCreate,
+  ThreadDelete, ThreadListSync, ThreadMember, ThreadMembersUpdate, TypingStart, UnknownInteraction, User, UserStore,
+  VoiceChannelStartTimeUpdate, VoiceChannelStatusUpdate, VoiceState, WelcomeScreen, WelcomeScreenChannel, bind,
+  event_entities, narrow_to_guild
 
 ## `wd_discord.entities.application` — `wd-discord/src/wd_discord/entities/application.py`
 The application behind the client's token (https://docs.discord.com/developers/resources/application).
@@ -492,6 +493,9 @@ What can be done to a guild knowing only its ID: read it, its channels, members,
 - `async search_members(query: str, *, limit: int=1) -> Generator[Member] | NetworkError` — GET /guilds/{guild_id}/members/search - the members whose username or nickname starts with ``query``.
 - `role(role_id: SnowflakeLike) -> PartialRole` — Return a handle on the role ``role_id`` of this guild, without fetching it.
 - `async fetch_roles(*, reuse_response: bool=False) -> Generator[Role] | NetworkError` — GET /guilds/{guild_id}/roles - every role of the guild.
+- `scheduled_event(event_id: SnowflakeLike) -> PartialScheduledEvent` — Return a handle on the scheduled event ``event_id`` of this guild, without fetching it.
+- `async fetch_scheduled_events(*, with_user_count: bool=False, reuse_response: bool=False) -> Generator[ScheduledEvent] | NetworkError` — GET /guilds/{guild_id}/scheduled-events - every scheduled event; ``with_user_count`` counts who is interested.
+- `async create_scheduled_event(params: GuildScheduledEventParams, *, reason: Reason=None) -> ScheduledEvent | NetworkError` — POST /guilds/{guild_id}/scheduled-events - create a scheduled event; needs CREATE_EVENTS.
 - `async fetch_emojis(*, reuse_response: bool=False) -> Generator[Emoji] | NetworkError` — GET /guilds/{guild_id}/emojis - the guild's custom emojis.
 - `async fetch_emoji(emoji_id: SnowflakeLike, *, reuse_response: bool=False) -> Emoji | NetworkError` — GET /guilds/{guild_id}/emojis/{emoji_id}.
 - `async fetch_stickers(*, reuse_response: bool=False) -> Generator[Sticker] | NetworkError` — GET /guilds/{guild_id}/stickers - the guild's own stickers.
@@ -840,6 +844,39 @@ A role, as Discord returned it.
 
 ### `@dataclass class PartialRole(BaseRole, Partial[Role])`
 A role known only by guild and ID.
+
+- fields: guild_id: Snowflake
+
+## `wd_discord.entities.scheduled_event` — `wd-discord/src/wd_discord/entities/scheduled_event.py`
+Guild scheduled events (https://docs.discord.com/developers/resources/guild-scheduled-event).
+
+### `class BaseScheduledEvent(ClientBound)`
+What can be done to a scheduled event knowing only its guild and ID: read it, change it, delete it.
+
+- `@property guild -> PartialGuild` — The guild the event is in.
+- `async fetch(*, reuse_response: bool=False) -> ScheduledEvent | NetworkError` — GET /guilds/{guild_id}/scheduled-events/{event_id}.
+- `async edit(params: ScheduledEventParams, *, reason: Reason=None) -> ScheduledEvent | NetworkError` — PATCH /guilds/{guild_id}/scheduled-events/{event_id} - change the settings set in ``params``.
+- `async delete(*, reason: Reason=None) -> NetworkError | None` — DELETE /guilds/{guild_id}/scheduled-events/{event_id}.
+
+### `@dataclass class ScheduledEvent(Entity[ScheduledEventModel], BaseScheduledEvent)`
+A guild scheduled event, as Discord returned it.
+
+- `@property id -> Snowflake` — The event's ID.
+- `@property guild_id -> Snowflake` — The guild the event is in.
+- `@property name -> str` — The event's name.
+- `@property description -> str | None` — The event's description.
+- `@property starts_at -> datetime` — When the event starts.
+- `@property ends_at -> datetime | None` — When the event ends; always set for an external event.
+- `@property privacy_level -> ScheduledEventPrivacyLevel` — Who can see the event.
+- `@property status -> ScheduledEventStatus` — Where the event is in its life.
+- `@property entity_type -> ScheduledEventEntityType` — Where the event takes place.
+- `@property location -> str | None` — Where an external event takes place.
+- `@property creator -> User | None` — The user who created the event, when Discord sent them.
+- `@property user_count -> int | None` — How many users are interested in the event, when Discord counted them.
+- `@property image -> ImageHash | None` — The event's cover image hash.
+
+### `@dataclass class PartialScheduledEvent(BaseScheduledEvent, Partial[ScheduledEvent])`
+A scheduled event known only by guild and ID.
 
 - fields: guild_id: Snowflake
 
