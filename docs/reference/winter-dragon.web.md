@@ -58,17 +58,6 @@ The latest snapshot, and whether it's too old to trust.
 - fields: stats: BotStats | None, age: timedelta | None, stale: bool
 - `@classmethod at(stats: BotStats | None, now: datetime, interval: float) -> StatsView` — Return the view of ``stats`` at ``now``, stale past :data:`STALE_INTERVALS` times ``interval`` seconds.
 
-## `winter_dragon.web.card_access` — `src/winter_dragon/web/card_access.py`
-Who may open a channel's card: a member who could see that channel in Discord.
-
-- `can_view_channel(who: GuildMember, overwrites: Collection[PermissionOverwrite]) -> bool` — Return whether the member holds View Channel in a channel with these ``overwrites``, the way Discord works it out.
-
-### `@dataclass class GuildMember`
-A member as a guild's permissions see them.
-
-- fields: guild_id: Snowflake, owner_id: Snowflake, member_id: Snowflake, member_roles: Collection[Snowflake],
-  role_permissions: Mapping[Snowflake, Permissions]
-
 ## `winter_dragon.web.cards` — `src/winter_dragon/web/cards.py`
 Cards: one dashboard page per Discord user, channel, role or guild, linked to from reference links.
 
