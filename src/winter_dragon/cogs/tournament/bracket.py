@@ -10,7 +10,7 @@ lazy from winter_dragon.cogs.team.split import MIN_TEAMS
 
 
 if TYPE_CHECKING:
-    lazy from collections.abc import Iterable, Sequence
+    lazy from collections.abc import Generator, Iterable, Sequence
 
 
 MAX_VOTE_OPTIONS = 2 * MAX_ACTION_ROW_BUTTONS
@@ -70,8 +70,21 @@ def first_round[T](seeds: Sequence[T]) -> list[Pairing[T]]:
     return pairs
 
 
-def next_match(at: BracketSlot) -> NextMatch:
-    """Return where the winner of the match at ``at`` plays next: its round, its slot, and whether as entry A."""
+def slots(teams: int) -> Generator[BracketSlot]:
+    """Yield every match slot of a bracket of ``teams`` teams, round by round, top to bottom."""
+    rounds = round_count(teams)
+    for round_ in range(rounds):
+        for slot in range(2 ** (rounds - round_ - 1)):
+            yield BracketSlot(round_, slot)
+
+
+def winner_goes(at: BracketSlot, teams: int) -> NextMatch | None:
+    """Return where the winner of the match at ``at`` plays next: its round, its slot, and whether as entry A.
+
+    ``None`` when the match is the final, so its winner takes the tournament.
+    """
+    if at.round == round_count(teams) - 1:
+        return None
     return NextMatch(BracketSlot(at.round + 1, at.slot // 2), at.slot % 2 == 0)
 
 
