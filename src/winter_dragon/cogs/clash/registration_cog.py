@@ -1,0 +1,225 @@
+"""The registration board's cog: posts boards, applies the deadline, and answers the board's buttons."""
+
+lazy from typing import TYPE_CHECKING
+
+lazy from sqlmodel import Session
+lazy from wd_bot.cogs import Cog
+lazy from wd_db.extension.lifecycle import alive, alive_by_id
+lazy from wd_discord import ComponentInteraction  # noqa: TC002 - wd_bot reads the handler's interaction type at runtime
+lazy from wd_discord.components import ActionRow, SelectOption, StringSelect
+lazy from wd_discord.snowflake import Snowflake
+lazy from wd_errors import Refused
+lazy from wd_types.clock import utc_now
+
+lazy from winter_dragon.cogs.riot.linking import LinkedAccount
+lazy from winter_dragon.cogs.team.models import Team
+
+lazy from .board import BoardControls
+lazy from .registrar import Registrar
+lazy from .registration import (
+    ClashRegistration,
+    Confirmation,
+    accounts_in,
+    captained_teams,
+    confirm,
+    decline,
+    enter,
+    leave,
+    listing_of,
+    registration_of,
+    require_answerable,
+)
+lazy from .schedule import ClashDay, clash_of, guild_platforms
+lazy from .settings import GuildClashSettings, settings_of
+
+
+if TYPE_CHECKING:
+    lazy from datetime import datetime
+
+    lazy from wd_discord import AnyInteraction
+
+    from .schedule import Clash
+
+CHECK_MINUTES = 15
+"""Minutes between checks that post boards and apply deadlines."""
+MAX_MENU_OPTIONS = 25
+"""The most options Discord shows in one menu."""
+
+
+def _asker(interaction: AnyInteraction) -> Snowflake:
+    """Return who pressed the button, refusing when Discord didn't say."""
+    user = interaction.user
+    if user is None:
+        msg = "Discord didn't say who pressed that button."
+        raise Refused(msg)
+    return user.id
+
+
+class ClashRegistrations(Cog):
+    """The registration boards of the guilds that turned registration on.
+
+    The board of a Clash is posted once and edited whenever an entry or an answer changes; see
+    :class:`~.registrar.Registrar`. Clash days come from :class:`~.schedule_cog.ClashSchedule`.
+    """
+
+    @property
+    def controls(self) -> BoardControls:
+        """The handlers behind the board's buttons."""
+        return BoardControls(
+            enter=self.enter_button,
+            confirm=self.confirm_button,
+            decline=self.decline_button,
+            leave=self.leave_button,
+        )
+
+    @property
+    def registrar(self) -> Registrar:
+        """What posts and edits the boards."""
+        return Registrar(self.bot.client, self.bind, self.controls)
+
+    @Cog.periodic(seconds=CHECK_MINUTES * 60)
+    async def check_boards(self) -> None:
+        """Post and update the boards of every guild that turned registration on."""
+        await self.check(utc_now())
+
+    async def check(self, now: datetime) -> None:
+        """Run one check as of ``now``."""
+        with Session(self.bind) as session:
+            guilds = [
+                Snowflake(row.id)
+                for row in session.exec(alive(GuildClashSettings).where(GuildClashSettings.registration_enabled))
+            ]
+        for guild_id in guilds:
+            platforms = await guild_platforms(self.bot.client, self.bind, guild_id)
+            await self.registrar.run(guild_id, platforms, now)
+
+    def _day(self, interaction: AnyInteraction, day_id: str) -> tuple[Snowflake, Clash, ClashDay, GuildClashSettings]:
+        """Return the guild, Clash, day and settings the button for day ``day_id`` was clicked in; refuse when it is gone."""
+        guild = interaction.guild
+        if guild is None:
+            msg = "Clash registration only works in a server."
+            raise Refused(msg)
+        with Session(self.bind) as session:
+            clash = clash_of(session, int(day_id)) if day_id.isdecimal() else None
+            registration = None if clash is None else registration_of(session, guild.id, clash)
+            if clash is None or registration is None:
+                msg = "That Clash has no registration here any more."
+                raise Refused(msg)
+            day = next(each for each in clash.days if each.id == int(day_id))
+            settings = settings_of(session, guild.id)
+            session.expunge_all()
+        return guild.id, clash, day, settings
+
+    @Cog.component("clash-enter")
+    async def enter_button(self, interaction: ComponentInteraction, day_id: str) -> None:
+        """Offer a captain their lasting teams to enter into the day."""
+        _, _, day, settings = self._day(interaction, day_id)
+        require_answerable(day, settings, utc_now())
+        with Session(self.bind) as session:
+            teams = captained_teams(session, _asker(interaction))
+        if not teams:
+            msg = "You don't captain a lasting team. Create one with /team create."
+            raise Refused(msg)
+        options = [SelectOption(label=team.name[:100], value=str(team.id)) for team in teams[:MAX_MENU_OPTIONS]]
+        menu = StringSelect(custom_id=self.enter_pick.custom_id(day_id), options=options, placeholder="Choose a team")
+        await interaction.respond("Which team do you enter?", components=[ActionRow(components=[menu])], ephemeral=True)
+
+    @Cog.component("clash-enter-pick")
+    async def enter_pick(self, interaction: ComponentInteraction, day_id: str) -> None:
+        """Enter the picked team into the day, listing its members for an answer."""
+        guild_id, clash, day, settings = self._day(interaction, day_id)
+        values = interaction.values
+        team_id = int(values[0]) if values and values[0].isdecimal() else None
+        with Session(self.bind) as session:
+            team = alive_by_id(session, Team, team_id)
+            registration = registration_of(session, guild_id, clash)
+            if team is None or registration is None:
+                msg = "That team is gone."
+                raise Refused(msg)
+            enter(session, registration, day, team, _asker(interaction), settings, utc_now())
+            session.commit()
+            name = team.name
+        await self.registrar.refresh(guild_id, clash, utc_now())
+        await interaction.respond(f"Entered **{name}**. Its members confirm on the board.", ephemeral=True)
+
+    @Cog.component("clash-confirm")
+    async def confirm_button(self, interaction: ComponentInteraction, day_id: str) -> None:
+        """Confirm the member for the day, asking which account they play on when they linked several in its region."""
+        guild_id, clash, day, settings = self._day(interaction, day_id)
+        now = utc_now()
+        require_answerable(day, settings, now)
+        user_id = _asker(interaction)
+        with Session(self.bind) as session:
+            registration = registration_of(session, guild_id, clash)
+            listing_of(session, registration or ClashRegistration.model_construct(), day, user_id)
+            accounts = accounts_in(session, user_id, day.platform)
+        if not accounts:
+            msg = f"Link a Riot account on {day.platform.label} first, with /clash link."
+            raise Refused(msg)
+        if len(accounts) == 1:
+            await self._confirm(interaction, guild_id, clash, day, accounts[0].id or 0)
+            return
+        options = [
+            SelectOption(label=str(account.riot_id)[:100], value=str(account.id)) for account in accounts[:MAX_MENU_OPTIONS]
+        ]
+        menu = StringSelect(custom_id=self.account_pick.custom_id(day_id), options=options, placeholder="Choose your account")
+        await interaction.respond("Which account do you play on?", components=[ActionRow(components=[menu])], ephemeral=True)
+
+    @Cog.component("clash-account")
+    async def account_pick(self, interaction: ComponentInteraction, day_id: str) -> None:
+        """Confirm the member for the day with the account they picked."""
+        guild_id, clash, day, _ = self._day(interaction, day_id)
+        values = interaction.values
+        if not values or not values[0].isdecimal():
+            msg = "Pick one of your accounts."
+            raise Refused(msg)
+        await self._confirm(interaction, guild_id, clash, day, int(values[0]))
+
+    async def _confirm(
+        self,
+        interaction: ComponentInteraction,
+        guild_id: Snowflake,
+        clash: Clash,
+        day: ClashDay,
+        account_id: int,
+    ) -> None:
+        with Session(self.bind) as session:
+            settings = settings_of(session, guild_id)
+            registration = registration_of(session, guild_id, clash)
+            account = alive_by_id(session, LinkedAccount, account_id)
+            if registration is None or account is None:
+                msg = "That account is gone."
+                raise Refused(msg)
+            _, player = listing_of(session, registration, day, _asker(interaction))
+            confirm(session, player, day, account, settings, utc_now())
+            session.commit()
+            playing = str(account.riot_id)
+        await self.registrar.refresh(guild_id, clash, utc_now())
+        await interaction.respond(f"You're confirmed, playing on {playing}.", ephemeral=True)
+
+    @Cog.component("clash-decline")
+    async def decline_button(self, interaction: ComponentInteraction, day_id: str) -> None:
+        """Mark the member as not playing the day; the board shows it without pinging anyone."""
+        guild_id, clash, day, _ = self._day(interaction, day_id)
+        with Session(self.bind) as session:
+            registration = registration_of(session, guild_id, clash)
+            _, player = listing_of(session, registration or ClashRegistration.model_construct(), day, _asker(interaction))
+            decline(session, player)
+            session.commit()
+        await self.registrar.refresh(guild_id, clash, utc_now())
+        await interaction.respond("You're marked as not playing that day.", ephemeral=True)
+
+    @Cog.component("clash-leave")
+    async def leave_button(self, interaction: ComponentInteraction, day_id: str) -> None:
+        """Take the member out of their team's entry for the day, which opens their spot."""
+        guild_id, clash, day, _ = self._day(interaction, day_id)
+        with Session(self.bind) as session:
+            registration = registration_of(session, guild_id, clash)
+            listed, player = listing_of(session, registration or ClashRegistration.model_construct(), day, _asker(interaction))
+            leave(session, listed, player)
+            session.commit()
+        await self.registrar.refresh(guild_id, clash, utc_now())
+        await interaction.respond("You left that day. Your spot is open.", ephemeral=True)
+
+
+__all__ = ["ClashRegistrations", "Confirmation"]
