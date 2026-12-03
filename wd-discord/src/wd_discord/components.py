@@ -8,7 +8,7 @@ the layout from the components it's given: any top-level component other than an
 """
 
 lazy from collections import Counter
-lazy from enum import IntEnum
+lazy from enum import IntEnum, StrEnum
 lazy from typing import TYPE_CHECKING, Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 from wd_discord.color import Color
 from wd_discord.open_enum import OpenIntEnum
 from wd_discord.partial_emoji import PartialEmoji
+from wd_discord.permissions import ChannelType
 from wd_discord.snowflake import Snowflake
 lazy from wd_discord.limits import (
     MAX_ACTION_ROW_BUTTONS,
@@ -133,6 +134,61 @@ class UserSelect(BaseModel):
     disabled: bool = False
 
 
+class SelectDefaultType(StrEnum):
+    """What a default value of a role or channel select names."""
+
+    ROLE = "role"
+    CHANNEL = "channel"
+
+
+class SelectDefault(BaseModel):
+    """A role or channel a select menu shows as chosen when it appears.
+
+    https://docs.discord.com/developers/components/reference#channel-select-select-default-value-structure
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: Snowflake
+    type: SelectDefaultType
+
+
+class RoleSelect(BaseModel):
+    """A menu picking roles; must sit alone inside an :class:`ActionRow`.
+
+    https://docs.discord.com/developers/components/reference#role-select
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal[ComponentType.ROLE_SELECT] = ComponentType.ROLE_SELECT
+    custom_id: CustomId
+    placeholder: Annotated[str, StringConstraints(max_length=150)] | None = None
+    default_values: Annotated[list[SelectDefault], Field(max_length=25)] | None = None
+    min_values: Annotated[int, Field(ge=0, le=25)] | None = None
+    max_values: Annotated[int, Field(ge=1, le=25)] | None = None
+    disabled: bool = False
+
+
+class ChannelSelect(BaseModel):
+    """A menu picking channels; must sit alone inside an :class:`ActionRow`.
+
+    https://docs.discord.com/developers/components/reference#channel-select
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal[ComponentType.CHANNEL_SELECT] = ComponentType.CHANNEL_SELECT
+    custom_id: CustomId
+    channel_types: list[ChannelType] | None = None
+    """Only channels of these types are offered; all of them when not given."""
+    placeholder: Annotated[str, StringConstraints(max_length=150)] | None = None
+    default_values: Annotated[list[SelectDefault], Field(max_length=25)] | None = None
+    min_values: Annotated[int, Field(ge=0, le=25)] | None = None
+    max_values: Annotated[int, Field(ge=1, le=25)] | None = None
+    disabled: bool = False
+
+
 type SelectText = Annotated[str, StringConstraints(min_length=1, max_length=MAX_SELECT_OPTION_LENGTH)]
 
 
@@ -171,12 +227,19 @@ class ActionRow(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     type: Literal[ComponentType.ACTION_ROW] = ComponentType.ACTION_ROW
-    components: Annotated[list[Button | UserSelect | StringSelect], Field(min_length=1, max_length=MAX_ACTION_ROW_BUTTONS)]
+    components: Annotated[
+        list[Button | UserSelect | StringSelect | RoleSelect | ChannelSelect],
+        Field(min_length=1, max_length=MAX_ACTION_ROW_BUTTONS),
+    ]
 
     @model_validator(mode="after")
     def _check_select_alone(self) -> Self:
         """Refuse a select menu sharing its row with any other component."""
-        selects = [component for component in self.components if isinstance(component, UserSelect | StringSelect)]
+        selects = [
+            component
+            for component in self.components
+            if isinstance(component, UserSelect | StringSelect | RoleSelect | ChannelSelect)
+        ]
         if selects and len(self.components) > 1:
             msg = "A select menu must be alone in its action row"
             raise ValueError(msg)
@@ -286,7 +349,7 @@ class Container(BaseModel):
 type MessageComponent = ActionRow | TextDisplay | Section | MediaGallery | Separator | FileDisplay | Container
 """A component that can sit at the top level of a message."""
 
-type AnyComponent = MessageComponent | Button | UserSelect | StringSelect | Thumbnail
+type AnyComponent = MessageComponent | Button | UserSelect | StringSelect | RoleSelect | ChannelSelect | Thumbnail
 """Any component a message can hold, nested ones included."""
 
 
@@ -321,7 +384,8 @@ def components_payload(components: Sequence[MessageComponent]) -> list[MessageCo
     custom_ids = Counter(
         component.custom_id
         for component in every
-        if isinstance(component, Button | UserSelect | StringSelect) and component.custom_id is not None
+        if isinstance(component, Button | UserSelect | StringSelect | RoleSelect | ChannelSelect)
+        and component.custom_id is not None
     )
     if duplicates := sorted(custom_id for custom_id, count in custom_ids.items() if count > 1):
         msg = f"custom_id must be unique within a message, duplicated: {duplicates}"
