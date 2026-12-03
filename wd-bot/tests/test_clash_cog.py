@@ -1,5 +1,6 @@
 """Unit tests: /clash link, which points a member at the dashboard's Riot accounts page, and /clash setup, the settings panel (no network)."""
 
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 import pytest
@@ -10,7 +11,10 @@ from wd_discord.snowflake import Snowflake
 
 from winter_dragon.cogs.clash.cards import Setting
 from winter_dragon.cogs.clash.cog import Clash
+from winter_dragon.cogs.clash.schedule import store_days
 from winter_dragon.cogs.clash.settings import GuildClashSettings, PlacementStrategy, settings_of
+from winter_dragon.cogs.riot.api import ClashPhase, ClashTournament
+from winter_dragon.cogs.riot.routing import Platform
 from winter_dragon.config import Settings
 
 
@@ -416,3 +420,34 @@ async def test_settings_are_kept_per_guild(
 
     with Session(engine) as session:
         assert settings_of(session, Snowflake(GUILD_ID + 1)).schedule_enabled is False
+
+
+async def test_the_panel_shows_the_next_clash_the_bot_found(
+    engine: Engine,
+    make_interaction: InteractionFactory,
+    discord_client: RecordingClient,
+) -> None:
+    opens = datetime.now(UTC) + timedelta(days=3)
+    phase = ClashPhase(id=1, registration_time=opens - timedelta(hours=1), start_time=opens)
+    with Session(engine) as session:
+        store_days(session, Platform.EUW1, [ClashTournament(id=7, name_key="worlds", name_key_secondary="day_2", schedule=[phase])])
+        session.commit()
+    interaction = make_interaction("setup", guild_id=GUILD_ID, permissions=MANAGER)
+
+    await Clash.setup.invoke(_cog(engine, discord_client), interaction, [])
+
+    text = _panel_text(discord_client)
+    assert "Next Clash found: **Worlds Clash Day 2** on EUW" in text
+    assert f"<t:{int(opens.timestamp())}:F>" in text
+
+
+async def test_the_panel_says_when_no_clash_was_found(
+    engine: Engine,
+    make_interaction: InteractionFactory,
+    discord_client: RecordingClient,
+) -> None:
+    interaction = make_interaction("setup", guild_id=GUILD_ID, permissions=MANAGER)
+
+    await Clash.setup.invoke(_cog(engine, discord_client), interaction, [])
+
+    assert "No Clash found yet" in _panel_text(discord_client)

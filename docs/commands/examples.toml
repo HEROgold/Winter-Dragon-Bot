@@ -110,7 +110,7 @@ reply = "Unlocked this channel for @Newcomers."
 about = """
 League of Legends Clash. Members link the Riot accounts they play on, and a server's admins set up which parts of Clash the server uses."""
 setup = """
-Members link their accounts on the dashboard's Riot accounts page, through the Riot connection on their Discord profile or with a profile icon. The bot needs a dashboard address set to link to. A member who may manage the server opens the settings panel with /clash setup."""
+Members link their accounts on the dashboard's Riot accounts page, through the Riot connection on their Discord profile or with a profile icon. The bot needs a dashboard address set to link to. A member who may manage the server opens the settings panel with /clash setup. With the schedule turned on and a Clash channel set, the bot checks Riot's Clash schedule every day and posts each Clash in that channel. For each Clash day it makes a Discord event; it needs the Create Events permission for that, and Send Messages in the Clash channel."""
 
 [clash.commands.link]
 usage = "/clash link"
