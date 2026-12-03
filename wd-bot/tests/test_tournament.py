@@ -28,7 +28,17 @@ from winter_dragon.cogs.team import service as team_service
 from winter_dragon.cogs.team.models import Team, TeamKind, TeamOrigin
 from winter_dragon.cogs.team.split import split_into_teams
 from winter_dragon.cogs.tournament import service
-from winter_dragon.cogs.tournament.bracket import Pairing, first_round, parse_options, round_name, tally
+from winter_dragon.cogs.tournament.bracket import (
+    BracketSlot,
+    NextMatch,
+    Pairing,
+    first_round,
+    parse_options,
+    round_name,
+    slots,
+    tally,
+    winner_goes,
+)
 from winter_dragon.cogs.tournament.cog import Tournaments
 from winter_dragon.cogs.tournament.models import (
     DraftChoice,
@@ -156,6 +166,27 @@ def test_split_into_teams_spreads_leftover_players() -> None:
 def test_first_round_gives_byes_to_top_seeds_and_never_pairs_two_byes() -> None:
     assert first_round([1, 2, 3, 4, 5]) == [Pairing(1, None), Pairing(2, None), Pairing(3, None), Pairing(4, 5)]
     assert first_round([1, 2]) == [Pairing(1, 2)]
+
+
+def test_slots_lay_out_every_round_halving_down_to_the_final() -> None:
+    assert list(slots(5)) == [
+        *(BracketSlot(0, slot) for slot in range(4)),
+        *(BracketSlot(1, slot) for slot in range(2)),
+        BracketSlot(2, 0),
+    ]
+    assert list(slots(2)) == [BracketSlot(0, 0)]
+
+
+def test_a_winner_goes_to_the_slot_above_on_the_side_their_slot_is() -> None:
+    assert winner_goes(BracketSlot(0, 0), 4) == NextMatch(BracketSlot(1, 0), as_entry_a=True)
+    assert winner_goes(BracketSlot(0, 1), 4) == NextMatch(BracketSlot(1, 0), as_entry_a=False)
+    assert winner_goes(BracketSlot(0, 3), 4) == NextMatch(BracketSlot(1, 1), as_entry_a=False)
+
+
+def test_the_winner_of_the_final_goes_nowhere() -> None:
+    assert winner_goes(BracketSlot(1, 0), 4) is None
+    assert winner_goes(BracketSlot(2, 0), 5) is None
+    assert winner_goes(BracketSlot(0, 0), 2) is None
 
 
 def test_round_names_count_back_from_the_final() -> None:
