@@ -1580,7 +1580,8 @@ The arithmetic of a single-elimination bracket, and of splitting players into te
 - module names: MAX_VOTE_OPTIONS, MAX_QUESTION_LENGTH
 - `round_count(teams: int) -> int` — Return how many rounds a bracket of ``teams`` teams takes.
 - `first_round[T](seeds: Sequence[T]) -> list[Pairing[T]]` — Pair ``seeds`` for the first round, in seed order; a ``None`` second seed is a bye.
-- `next_match(at: BracketSlot) -> NextMatch` — Return where the winner of the match at ``at`` plays next: its round, its slot, and whether as entry A.
+- `slots(teams: int) -> Generator[BracketSlot]` — Yield every match slot of a bracket of ``teams`` teams, round by round, top to bottom.
+- `winner_goes(at: BracketSlot, teams: int) -> NextMatch | None` — Return where the winner of the match at ``at`` plays next: its round, its slot, and whether as entry A.
 - `round_name(round_: int, rounds: int) -> str` — Return how players call round ``round_`` of a bracket of ``rounds`` rounds.
 - `parse_options(text: str) -> list[str]` — Split comma-separated answers, dropping blanks and repeats; check the vote's limits with :func:`valid_options`.
 - `valid_options(options: Sequence[str]) -> bool` — Whether ``options`` can be voted on: 2 to :data:`MAX_VOTE_OPTIONS` answers that fit on a button.
