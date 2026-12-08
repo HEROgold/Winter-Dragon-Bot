@@ -19,6 +19,7 @@ lazy from winter_dragon.cogs.team.models import TeamOrigin
 lazy from winter_dragon.cogs.team.service import create_temporary_teams
 lazy from winter_dragon.data_categories import DataCategory
 
+from .pairs import pair_totals, ranks_of
 from .registration import (
     TEAM_SIZE,
     ClashEntry,
@@ -34,7 +35,7 @@ from .settings import PlacementRule, PlacementStrategy
 
 if TYPE_CHECKING:
     from datetime import datetime
-    lazy from collections.abc import Sequence
+    lazy from collections.abc import Mapping, Sequence
 
     from .registration import Listed
     from .settings import GuildClashSettings
@@ -208,16 +209,22 @@ def draw(
     if not settings.rule_on(PlacementRule.KEEP_TEAMS):
         staying, dissolved = _dissolve(session, listed)
         candidates.extend(dissolved)
-    if settings.rule_on(PlacementRule.BENCH_FIRST):
-        waited = {candidate.user_id: bench_count(session, candidate.user_id, day.starts_at) for candidate in candidates}
-        candidates.sort(key=lambda candidate: -waited[candidate.user_id])
+    fit = _fit_for(session, settings, day, candidates, listed)
     placed = Confirmation.PROPOSED if propose else Confirmation.CONFIRMED
     queue = list(candidates)
     for each in staying:
+        together = [player.user_id for player in each.players if player.confirmation is Confirmation.CONFIRMED]
         for _ in range(each.open_spots):
             if queue:
-                _place(session, each.entry, queue.pop(0), placed)
-    groups = [queue[start : start + TEAM_SIZE] for start in range(0, len(queue) - len(queue) % TEAM_SIZE, TEAM_SIZE)]
+                chosen = fit.pick(queue, together)
+                together.append(chosen.user_id)
+                _place(session, each.entry, chosen, placed)
+    groups: list[list[Candidate]] = []
+    while len(queue) >= TEAM_SIZE:
+        group = [fit.pick(queue, [])]
+        while len(group) < TEAM_SIZE:
+            group.append(fit.pick(queue, [member.user_id for member in group]))
+        groups.append(group)
     teams = create_temporary_teams(
         session,
         [[Snowflake(candidate.user_id) for candidate in group] for group in groups],
@@ -230,6 +237,60 @@ def draw(
         for candidate in group:
             _place(session, entry, candidate, placed)
     upsert(session, ClashDraw(registration_id=registration.id or 0, day_id=day.id or 0, approved=not propose))
+
+
+@dataclass
+class _Fit:
+    """How well each candidate suits the members already together: bench count first, then pair results, then rank."""
+
+    waited: Mapping[int, int]
+    """Clash weeks each candidate sat out; empty when the guild switched the bench rule off, so all count the same."""
+    pairs: Mapping[tuple[int, int], tuple[int, int]]
+    """Games and wins of each pair, by the smaller ID first; empty when the pair rule is off."""
+    ranks: Mapping[int, int]
+    """The ladder step of each ranked member; empty when the rank rule is off."""
+
+    def pick(self, queue: list[Candidate], together: Sequence[int]) -> Candidate:
+        """Take the candidate of ``queue`` who suits ``together`` best, among those benched longest; the first on a tie."""
+        longest = max(self.waited.get(each.user_id, 0) for each in queue)
+        tier = [each for each in queue if self.waited.get(each.user_id, 0) == longest]
+        chosen = min(tier, key=lambda each: (-self._win_rate(each.user_id, together), self._rank_gap(each.user_id, together)))
+        queue.remove(chosen)
+        return chosen
+
+    def _win_rate(self, user_id: int, together: Sequence[int]) -> float:
+        """Return the mean share of games ``user_id`` won with each of ``together``; a pair without games counts as even."""
+        if not together:
+            return 0
+        rates = []
+        for other in together:
+            games, wins = self.pairs.get((min(user_id, other), max(user_id, other)), (0, 0))
+            rates.append(wins / games if games else 0.5)
+        return sum(rates) / len(rates)
+
+    def _rank_gap(self, user_id: int, together: Sequence[int]) -> float:
+        """Return how far ``user_id``'s rank is from the mean of ``together``; zero when either side has no rank."""
+        known = [self.ranks[other] for other in together if other in self.ranks]
+        if user_id not in self.ranks or not known:
+            return 0
+        return abs(self.ranks[user_id] - sum(known) / len(known))
+
+
+def _fit_for(
+    session: Session,
+    settings: GuildClashSettings,
+    day: ClashDay,
+    candidates: Sequence[Candidate],
+    listed: Sequence[Listed],
+) -> _Fit:
+    """Collect what the draw needs to prefer members, for the rules the guild has on."""
+    users = {candidate.user_id for candidate in candidates} | {player.user_id for each in listed for player in each.players}
+    waited: dict[int, int] = {}
+    if settings.rule_on(PlacementRule.BENCH_FIRST):
+        waited = {candidate.user_id: bench_count(session, candidate.user_id, day.starts_at) for candidate in candidates}
+    pairs = pair_totals(session, users) if settings.rule_on(PlacementRule.PAIR_RESULTS) else {}
+    ranks = ranks_of(session, users) if settings.rule_on(PlacementRule.OFFICIAL_RANK) else {}
+    return _Fit(waited, pairs, ranks)
 
 
 def _dissolve(session: Session, listed: Sequence[Listed]) -> tuple[list[Listed], list[Candidate]]:

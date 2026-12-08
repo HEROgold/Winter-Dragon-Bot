@@ -270,8 +270,9 @@ Cog for League of Legends Clash.
 ## `winter_dragon.cogs.clash.pairs` — `src/winter_dragon/cogs/clash/pairs.py`
 Pair results: how often two linked members won games they played in one team, kept per queue and nothing else.
 
-- module names: FLEX_QUEUE, SOLO_DUO_QUEUE, CLASH_QUEUES
+- module names: FLEX_QUEUE, SOLO_DUO_QUEUE, CLASH_QUEUES, TIERS, DIVISIONS, SOLO_DUO_LEAGUE, STEPS_PER_TIER
 - `queue_ids(queue: PairQueue) -> tuple[int, ...]` — Return the Riot queue IDs ``queue`` stands for; none for Ranked 5s while no ID is configured.
+- `rank_step(tier: str, division: str) -> int | None` — Return the ladder step of ``tier`` and ``division``, only to tell how far two ranks are apart.
 - `type PairKey = tuple[int, int, PairQueue]`
 - `type Tally = tuple[int, int]`
 - `opted_out(session: Session) -> set[int]` — Return the members who turned collection off.
@@ -279,6 +280,10 @@ Pair results: how often two linked members won games they played in one team, ke
 - `opt_in(session: Session, user_id: int) -> None` — Turn collection back on for ``user_id``.
 - `async collect_pairs(riot: RiotApi, accounts: Sequence[LinkedAccount], budget: Budget, skipped: Collection[int], reading: Collection[int] | None=None) -> dict[PairKey, Tally]` — Read the latest games of ``accounts`` in each queue's turn and count the pairs; members in ``skipped`` are left out.
 - `store_pairs(session: Session, totals: Mapping[PairKey, Tally]) -> bool` — Replace the stored totals of the pairs in ``totals`` with them; return whether anything changed.
+- `async collect_ranks(riot: RiotApi, accounts: Sequence[LinkedAccount], budget: Budget, reading: Collection[int]) -> dict[int, tuple[str, str]]` — Read the ranked solo/duo tier and division of the members in ``reading``; return the best of each, by member.
+- `store_ranks(session: Session, ranks: Mapping[int, tuple[str, str]]) -> bool` — Replace the stored ranks of the members in ``ranks``; return whether anything changed.
+- `ranks_of(session: Session, users: Collection[int]) -> dict[int, int]` — Return the ladder step of each of ``users`` Riot lists a rank for.
+- `pair_totals(session: Session, users: Collection[int]) -> dict[tuple[int, int], Tally]` — Return the games and wins of each pair among ``users``, over all queues, by the smaller ID first.
 - `results_with(session: Session, user_id: int, others: Iterable[int]) -> dict[int, Tally]` — Return the games and wins ``user_id`` has with each of ``others``, over all queues; pairs without games are left out.
 
 ### `class PairQueue(StrEnum)`
@@ -301,6 +306,11 @@ Games two members won or lost together in one queue. ``user_a`` is the smaller I
 A member who turned pair collection off. Deleting the row turns it back on.
 
 - fields: ownership: ClassVar[Ownership], natural_key: ClassVar[tuple[str, ...]], user_id: int
+
+### `class OfficialRank(LifecycleModel, table=True)`
+The tier and division Riot lists a member at in ranked, as league-v4 names them. It is not a rating the bot computes.
+
+- fields: ownership: ClassVar[Ownership], natural_key: ClassVar[tuple[str, ...]], user_id: int, tier: str, division: str
 
 ### `class DeleteEmptiedPairs(MemberHiddenHook)`
 A pair result whose other member already deleted it is deleted with this member's side, not kept anonymously.
@@ -558,7 +568,7 @@ How members of the clash pool are placed into teams.
 ### `class PlacementRule(StrEnum)`
 A rule the automatic draw follows after the hard rule that members are placed only within their region.
 
-- attributes: KEEP_TEAMS, BENCH_FIRST
+- attributes: KEEP_TEAMS, BENCH_FIRST, PAIR_RESULTS, OFFICIAL_RANK
 - `@property column -> str` — The settings column that switches the rule on or off.
 - `@property label -> str` — The rule's name, as the setup panel shows it.
 - `@property description -> str` — What the rule does, in one sentence.
@@ -569,7 +579,7 @@ One guild's Clash settings; ``id`` is the guild's. A guild without a row has eve
 - fields: ownership: ClassVar[Ownership], schedule_enabled: bool, registration_enabled: bool, tracking_enabled: bool,
   channel_id: int | None, organiser_role_id: int | None, ping_role_id: int | None, placement: PlacementStrategy,
   deadline_hours_before: int | None, timestamps: bool, banner_url: str | None, naming_pattern: str, keep_teams: bool,
-  bench_first: bool
+  bench_first: bool, pair_results: bool, official_rank: bool
 - `rule_on(rule: PlacementRule) -> bool` — Whether the guild follows ``rule``.
 
 ## `winter_dragon.cogs.clash.testing` — `src/winter_dragon/cogs/clash/testing.py`

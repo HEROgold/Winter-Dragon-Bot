@@ -251,3 +251,46 @@ async def test_deleting_a_chosen_pair_result_follows_the_same_rule(engine: Engin
     hide_member_rows(engine, Snowflake(high), chosen, DAY_ONE)  # type: ignore[arg-type]
 
     assert _results(engine) == {}
+
+
+async def test_the_best_official_rank_of_a_member_is_kept_and_nothing_is_computed_from_it(
+    engine: Engine,
+    discord_client: RecordingClient,
+) -> None:
+    from winter_dragon.cogs.clash.pairs import OfficialRank  # noqa: PLC0415
+    from winter_dragon.cogs.riot.api import LeagueEntry  # noqa: PLC0415
+
+    _accounts(engine, CAPTAIN)
+    riot = FakeRiotClient()
+    riot.league[puuid_of(CAPTAIN)] = [
+        LeagueEntry(queue_type="RANKED_FLEX_SR", tier="SILVER", rank="I"),
+        LeagueEntry(queue_type="RANKED_SOLO_5x5", tier="GOLD", rank="III"),
+    ]
+    cog = detached_cog(ClashPlayerData, engine=engine, client=discord_client)
+    cog.riot = lambda: riot  # type: ignore[method-assign]
+
+    await cog.check()
+
+    with Session(engine) as session:
+        [row] = session.exec(alive(OfficialRank))
+    assert (row.user_id, row.tier, row.division) == (CAPTAIN, "GOLD", "III")
+    assert set(OfficialRank.model_fields) == {"user_id", "tier", "division", "id", "created_at", "updated_at", "deleted_at"}
+
+
+async def test_a_member_who_opted_out_has_no_rank_read(engine: Engine, discord_client: RecordingClient) -> None:
+    from winter_dragon.cogs.clash.pairs import OfficialRank  # noqa: PLC0415
+    from winter_dragon.cogs.riot.api import LeagueEntry  # noqa: PLC0415
+
+    _accounts(engine, CAPTAIN)
+    riot = FakeRiotClient()
+    riot.league[puuid_of(CAPTAIN)] = [LeagueEntry(queue_type="RANKED_SOLO_5x5", tier="GOLD", rank="III")]
+    with Session(engine) as session:
+        opt_out(session, CAPTAIN)
+        session.commit()
+    cog = detached_cog(ClashPlayerData, engine=engine, client=discord_client)
+    cog.riot = lambda: riot  # type: ignore[method-assign]
+
+    await cog.check()
+
+    with Session(engine) as session:
+        assert list(session.exec(alive(OfficialRank))) == []
