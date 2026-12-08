@@ -290,7 +290,7 @@ async def test_without_the_keep_teams_rule_an_incomplete_team_is_drawn_again_wit
     assert _placed(engine, entry.id or 0) == {10, 11, 12, 13, CAPTAIN}
 
 
-async def test_only_the_automatic_strategy_draws_by_itself(
+async def test_captains_pick_is_not_drawn_by_the_bot(
     engine: Engine,
     registrations: ClashRegistrations,
     clash_days: tuple[int, int],
@@ -298,7 +298,7 @@ async def test_only_the_automatic_strategy_draws_by_itself(
 ) -> None:
     first, _ = clash_days
     with Session(engine) as session:
-        change_settings(session, GUILD, placement=PlacementStrategy.APPROVAL)
+        change_settings(session, GUILD, placement=PlacementStrategy.CAPTAINS_PICK)
         session.commit()
     _join_all(engine, POOL)
     await posted(registrations)
