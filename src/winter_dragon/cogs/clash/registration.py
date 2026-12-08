@@ -85,6 +85,8 @@ class ClashEntryPlayer(LifecycleModel, table=True):
     confirmation: Confirmation = Confirmation.PENDING
     account_id: int | None = Field(default=None, foreign_key="linkedaccount.id")
     """The linked account the member plays on; set while they are confirmed."""
+    in_client: bool = False
+    """Whether the account was last seen on the Riot Clash team of the day in the League client."""
 
 
 DataCategory("Clash registrations", (ClashEntryPlayer,))

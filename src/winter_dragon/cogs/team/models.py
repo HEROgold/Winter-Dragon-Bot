@@ -29,6 +29,8 @@ class TeamOrigin(StrEnum):
     SOLO_TOURNAMENT = "solo tournament"
     CLASH_POOL = "clash pool"
     """Drawn from a Clash day's pool."""
+    CLIENT_FIRST = "client first"
+    """Registered in the League client before it was entered through the bot."""
 
 
 class Team(LifecycleModel, table=True):
