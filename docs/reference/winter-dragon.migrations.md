@@ -209,6 +209,13 @@ feat(clash): /clash setup settings panel (#565).
 - `upgrade() -> None` — Apply this revision.
 - `downgrade() -> None` — Undo this revision.
 
+## `winter_dragon.migrations.versions.2026_12_08_c2843a8d99e2_feat_clash_rebuild_riot_brackets_as_tour_` — `src/winter_dragon/migrations/versions/2026_12_08_c2843a8d99e2_feat_clash_rebuild_riot_brackets_as_tour_.py`
+feat(clash): rebuild Riot brackets as tournaments and show results (#572).
+
+- module names: revision: str, down_revision: str | None, branch_labels: str | None, depends_on: str | None
+- `upgrade() -> None` — Apply this revision.
+- `downgrade() -> None` — Undo this revision.
+
 ## `winter_dragon.migrations.versions.2026_12_08_fb6f101d4b78_feat_clash_organiser_approval_and_captai_` — `src/winter_dragon/migrations/versions/2026_12_08_fb6f101d4b78_feat_clash_organiser_approval_and_captai_.py`
 feat(clash): organiser approval and captains pick placement (#570).
 
