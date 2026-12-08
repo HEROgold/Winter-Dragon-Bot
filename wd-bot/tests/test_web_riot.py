@@ -263,3 +263,28 @@ def test_the_member_turns_the_collection_of_their_pair_results_off_and_on(member
 
     with Session(bind) as session:
         assert opted_out(session) == set()
+
+
+def test_only_owners_open_the_riot_deletion_page(member: TestClient) -> None:
+    assert member.get("/bot/riot-deletions").status_code == 403
+    assert member.post("/bot/riot-deletions", data={"csrf_token": _csrf(member), "identifiers": PUUID}).status_code == 403
+
+
+def test_an_owner_pastes_the_identifiers_and_the_linked_accounts_go(
+    member: TestClient,
+    bind: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from wd_bot.application import ApplicationOwners  # noqa: PLC0415
+
+    _share(member, monkeypatch, _connection(PUUID, "Frost#EUW"))
+    member.post(f"{PAGE}/discord/link", data={"csrf_token": _csrf(member), "puuid": [PUUID]})
+    monkeypatch.setattr(ApplicationOwners, "value", frozenset({Snowflake(MEMBER_ID)}))
+    token = _csrf(member)
+
+    answer = member.post("/bot/riot-deletions", data={"csrf_token": token, "identifiers": f"{PUUID}\nunknown-one"})
+
+    assert "Purged 1 linked account of 1 member." in answer.text
+    assert "1 of 2 identifiers matched no linked account." in answer.text
+    assert PUUID not in answer.text
+    assert _linked(bind) == []

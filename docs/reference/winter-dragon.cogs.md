@@ -326,7 +326,7 @@ Collects the pair results of linked members from the games Riot lists, a few acc
 Keeps the pair results of every linked member who didn't opt out.
 
 - fields: cursor: int
-- `riot() -> RiotClient` — Return the client the bot asks Riot with; tests replace it with a fake.
+- `riot() -> RiotApi` — Return the client the bot asks Riot with; tests replace it with a fake.
 - `@Cog.periodic async check_pairs() -> None` — Collect one round of pair results.
 - `async check() -> None` — Run one round.
 
@@ -469,6 +469,22 @@ The registration boards of the guilds that turned registration on.
 - `@Cog.component async approve_button(interaction: ComponentInteraction, day_id: str) -> None` — Approve the proposed placement: everyone proposed is confirmed.
 - `@Cog.component async take_button(interaction: ComponentInteraction, day_id: str) -> None` — Offer a captain with an open spot the members waiting in the pool.
 - `@Cog.component async take_pick(interaction: ComponentInteraction, day_id: str) -> None` — Place the picked pool member in the captain's open spot.
+
+## `winter_dragon.cogs.clash.riot_deletions` — `src/winter_dragon/cogs/clash/riot_deletions.py`
+Riot forwards its users' deletion requests as lists of account identifiers; this purges what the bot holds for them.
+
+- module names: CLASH_DATA, SEPARATORS
+- `parse_identifiers(text: str) -> set[str]` — Return the identifiers in ``text``, which Riot's list separates by lines, spaces, commas or semicolons.
+
+### `@dataclass class DeletionReport`
+What acting on a list of identifiers did; it names no identifier.
+
+- fields: given: int, accounts: int, members: int, unknown: int
+
+### `class RiotDeletions(LoggerMixin)`
+Purges the accounts Riot's deletion requests name, and what the bot collected for their members.
+
+- `purge(identifiers: Collection[str], now: datetime) -> DeletionReport` — Purge every linked account whose PUUID is in ``identifiers``, and the data collected for it; return the counts.
 
 ## `winter_dragon.cogs.clash.schedule` — `src/winter_dragon/cogs/clash/schedule.py`
 The Clash schedule: the Clash days Riot lists, and what a guild posts and makes for them.
@@ -631,11 +647,11 @@ Follows the members of guilds that turned tracking on through Riot's Clash API, 
 ### `class ClashTracking(Cog)`
 Marks who is on their Clash team in the client, enters teams made in the client first, and sends the reminder.
 
-- `riot() -> RiotClient` — Return the client the bot asks Riot with; tests replace it with a fake.
+- `riot() -> RiotApi` — Return the client the bot asks Riot with; tests replace it with a fake.
 - `@property registrar -> Registrar` — What edits the boards.
 - `@Cog.periodic async check_tracking() -> None` — Follow the Clash teams of every guild with tracking on.
 - `async check(now: datetime) -> None` — Run one round as of ``now``.
-- `async client_send(channel_id: int, card: object) -> bool` — Send ``card`` to the channel; return whether Discord took it.
+- `async client_send(channel_id: int, card: Container) -> bool` — Send ``card`` to the channel; return whether Discord took it.
 
 ## `winter_dragon.cogs.fuel` — `src/winter_dragon/cogs/fuel.py`
 The /fuel command group: log refuels, and graph fuel efficiency over time.
