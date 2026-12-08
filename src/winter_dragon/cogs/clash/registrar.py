@@ -78,7 +78,15 @@ class Registrar(LoggerMixin):
         show_region: bool,
     ) -> Container:
         days = [self.day_listing(session, registration, day) for day in clash.days]
-        return registration_board(clash, days, settings, self.controls, now, show_region=show_region)
+        return registration_board(
+            clash,
+            days,
+            settings,
+            self.controls,
+            now,
+            show_region=show_region,
+            answers=settings.registration_enabled,
+        )
 
     def day_listing(self, session: Session, registration: ClashRegistration | None, day: ClashDay) -> DayListing:
         """Return what the board shows for ``day``: its entries, pool or bench, and who plays on which account."""

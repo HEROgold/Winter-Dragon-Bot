@@ -199,3 +199,8 @@ def seed_history(engine: Engine, user_id: int, *played: bool) -> None:
             else:
                 session.add(ClashPoolMember(registration_id=registration.id or 0, day_id=day.id or 0, user_id=user_id))
         session.commit()
+
+
+def puuid_of(user_id: int, platform: Platform = Platform.EUW1, name: str = "Player") -> str:
+    """Return the PUUID that :func:`link` gives the account of ``user_id`` going by ``name``."""
+    return f"{user_id}{name}{platform}".ljust(78, "x")

@@ -150,7 +150,8 @@ Announces Clashes in guilds: one post per Clash in the guild's Clash channel, an
 The registration board: one message per Clash listing each day's teams, who confirmed, and the buttons to answer.
 
 - `review_panel(clash: Clash, shown: DayListing, settings: GuildClashSettings, controls: ReviewControls, names: Mapping[int, str], movable: Sequence[int], *, first: int | None=None) -> Container` — Return the organiser's panel: the proposal, a menu to move members, and a button to approve it.
-- `registration_board(clash: Clash, days: Sequence[DayListing], settings: GuildClashSettings, controls: BoardControls, now: datetime, *, show_region: bool) -> Container` — Return the board of ``clash``: each day with its teams and members, and buttons while the day is still to come.
+- `registration_board(clash: Clash, days: Sequence[DayListing], settings: GuildClashSettings, controls: BoardControls, now: datetime, *, show_region: bool, answers: bool=True) -> Container` — Return the board of ``clash``: each day with its teams and members, and buttons while the day is still to come.
+- `reminder_card(clash: Clash, day: ClashDay, settings: GuildClashSettings, ready: Sequence[str], short: Sequence[str]) -> Container` — Return the reminder posted before lock-in opens: who leads the teams that are ready, and the ones that are short.
 
 ### `@dataclass class BoardControls`
 The handlers behind the board's buttons; each carries the Clash day's ID.
@@ -313,7 +314,7 @@ A lasting team entered into one Clash day of a registration.
 A member listed in an entry, with their answer and the linked account they play on.
 
 - fields: ownership: ClassVar[Ownership], natural_key: ClassVar[tuple[str, ...]], entry_id: int, user_id: int,
-  confirmation: Confirmation, account_id: int | None
+  confirmation: Confirmation, account_id: int | None, in_client: bool
 
 ### `@dataclass class Listed`
 An entry with its team and the members listed in it, for the board and for answering.
@@ -335,6 +336,7 @@ The registration board's cog: posts boards, applies the deadline, and answers th
 ### `class ClashRegistrations(Cog)`
 The registration boards of the guilds that turned registration on.
 
+- `@classmethod board_controls() -> BoardControls` — Return the handlers behind the board's buttons.
 - `@property controls -> BoardControls` — The handlers behind the board's buttons.
 - `@property review_controls -> ReviewControls` — The handlers behind an organiser's approval panel.
 - `@property registrar -> Registrar` — What posts and edits the boards.
@@ -373,6 +375,7 @@ The Clash schedule: the Clash days Riot lists, and what a guild posts and makes 
 - `unskip(session: Session, guild_id: Snowflake, clash: Clash) -> None` — Take the guild's skip of ``clash`` back. The caller commits.
 - `state_of(clash: Clash, now: datetime) -> ClashState` — Return where ``clash`` is as of ``now``: over, begun, or still to come.
 - `season(session: Session, platforms: Iterable[Platform], now: datetime) -> list[Clash]` — Return the Clashes on ``platforms`` the bot knows, earliest first: the last few that are done, and all the rest.
+- `async guild_member_accounts(client: Client, bind: Engine | Connection, guild_id: Snowflake) -> list[LinkedAccount]` — Return the linked accounts of the guild's members; a member who left brings none.
 - `async guild_platforms(client: Client, bind: Engine | Connection, guild_id: Snowflake) -> set[Platform]` — Return the platforms the linked accounts of the guild's members play on; a member who left brings none.
 - `clash_of(session: Session, day_id: int) -> Clash | None` — Return the Clash that the stored day ``day_id`` belongs to, with all its days; ``None`` when there is no such day.
 
@@ -485,6 +488,41 @@ Test setup shared by the Clash tests: a stored Clash, linked members, teams, and
 - `async click(cog: ClashRegistrations, handler: Any, make: Callable[..., ComponentInteraction], user_id: int, day: int, values: list[str] | None=None, *, permissions: Permissions | None=None, params: tuple[str, ...]=()) -> None` — Have the member ``user_id`` press the button, or pick from the menu, ``handler`` of the day ``day``.
 - `async entered(engine: Engine, cog: ClashRegistrations, make: Callable[..., ComponentInteraction], day: int, *members: int) -> int` — Post the board, then have the first of ``members`` enter a new team of them into ``day``; return the team's ID.
 - `seed_history(engine: Engine, user_id: int, *played: bool) -> None` — Give ``user_id`` an earlier Clash week for each of ``played``, oldest first.
+- `puuid_of(user_id: int, platform: Platform=Platform.EUW1, name: str='Player') -> str` — Return the PUUID that :func:`link` gives the account of ``user_id`` going by ``name``.
+
+## `winter_dragon.cogs.clash.tracking` — `src/winter_dragon/cogs/clash/tracking.py`
+Tracking: following members' Clash teams in the League client, and reminding captains before lock-in.
+
+- `async poll(riot: RiotApi, accounts: Sequence[LinkedAccount], limit: int) -> dict[str, ClashTeam]` — Ask Riot which Clash team each of the first ``limit`` ``accounts`` is on; return the teams by account PUUID.
+- `apply_client(session: Session, registration: ClashRegistration, clash: Clash, polled: Mapping[str, ClashTeam], accounts: Mapping[str, LinkedAccount]) -> bool` — Mark who is on the Riot team of each day and enter Riot teams nobody registered; return whether anything changed.
+- `is_ready(each: Listed) -> bool` — Whether the team has all five places taken by players on the Riot team.
+- `reminder_due(day: ClashDay, now: datetime) -> bool` — Whether ``now`` is within the reminder window before ``day``'s lock-in, which is before its start.
+- `reminded(session: Session, registration: ClashRegistration, day: ClashDay) -> bool` — Whether the reminder for ``day`` was posted.
+- `mark_reminded(session: Session, registration: ClashRegistration, day: ClashDay, channel_id: int) -> None` — Remember that the reminder for ``day`` was posted.
+- `reminder_lines(session: Session, registration: ClashRegistration, day: ClashDay) -> tuple[list[str], list[str]]` — Return who to name in the reminder of ``day``: the captains of ready teams, then those of short teams.
+
+### `class TrackingSettings`
+Settings for following Clash teams in the client, in the ``cogs.ini`` section.
+
+- attributes: poll_minutes, max_lookups, reminder_minutes
+
+### `class ClashReminder(LifecycleModel, table=True)`
+Marks that a guild's lock-in reminder for one Clash day was posted, so it is posted once.
+
+- fields: ownership: ClassVar[Ownership], natural_key: ClassVar[tuple[str, ...]], registration_id: int, day_id: int,
+  channel_id: int
+
+## `winter_dragon.cogs.clash.tracking_cog` — `src/winter_dragon/cogs/clash/tracking_cog.py`
+Follows the members of guilds that turned tracking on through Riot's Clash API, and reminds captains before lock-in.
+
+### `class ClashTracking(Cog)`
+Marks who is on their Clash team in the client, enters teams made in the client first, and sends the reminder.
+
+- `riot() -> RiotClient` — Return the client the bot asks Riot with; tests replace it with a fake.
+- `@property registrar -> Registrar` — What edits the boards.
+- `@Cog.periodic async check_tracking() -> None` — Follow the Clash teams of every guild with tracking on.
+- `async check(now: datetime) -> None` — Run one round as of ``now``.
+- `async client_send(channel_id: int, card: object) -> bool` — Send ``card`` to the channel; return whether Discord took it.
 
 ## `winter_dragon.cogs.fuel` — `src/winter_dragon/cogs/fuel.py`
 The /fuel command group: log refuels, and graph fuel efficiency over time.
@@ -1361,7 +1399,7 @@ Whether a team was drawn for one occasion or is kept.
 ### `class TeamOrigin(StrEnum)`
 How a team came to be.
 
-- attributes: CREATED, VOICE_SPLIT, TEXT_SPLIT, SOLO_TOURNAMENT, CLASH_POOL
+- attributes: CREATED, VOICE_SPLIT, TEXT_SPLIT, SOLO_TOURNAMENT, CLASH_POOL, CLIENT_FIRST
 
 ### `class Team(LifecycleModel, table=True)`
 A group of members, from any guild, apart from any tournament; it belongs to no guild.

@@ -69,6 +69,11 @@ class DayListing:
 
 
 def _player_line(player: ClashEntryPlayer, riot_ids: Mapping[int, str]) -> str:
+    line = _answer_line(player, riot_ids)
+    return f"{line} (in the client)" if player.in_client and player.confirmation is not Confirmation.DECLINED else line
+
+
+def _answer_line(player: ClashEntryPlayer, riot_ids: Mapping[int, str]) -> str:
     mention = f"<@{player.user_id}>"
     match player.confirmation:
         case Confirmation.CONFIRMED:
@@ -184,6 +189,7 @@ def registration_board(  # noqa: PLR0913 - the Clash with each day's listing, ho
     now: datetime,
     *,
     show_region: bool,
+    answers: bool = True,
 ) -> Container:
     """Return the board of ``clash``: each day with its teams and members, and buttons while the day is still to come.
 
@@ -198,6 +204,22 @@ def registration_board(  # noqa: PLR0913 - the Clash with each day's listing, ho
     ]
     for shown in days:
         body.append(_day_block(clash, shown, settings))
-        if not shown.day.cancelled and shown.day.starts_at > now:
+        if answers and not shown.day.cancelled and shown.day.starts_at > now:
             body.extend(_buttons(controls, shown, settings))
     return card(Tone.ACT, *body)
+
+
+def reminder_card(
+    clash: Clash,
+    day: ClashDay,
+    settings: GuildClashSettings,
+    ready: Sequence[str],
+    short: Sequence[str],
+) -> Container:
+    """Return the reminder posted before lock-in opens: who leads the teams that are ready, and the ones that are short."""
+    lines = [f"## {day_name(clash, day, settings)}", f"Lock-in opens {when(day.lock_in_at, settings)}."]
+    if ready:
+        lines.append("Ready: " + ", ".join(ready))
+    if short:
+        lines.append("Still short, join the team in the client: " + ", ".join(short))
+    return card(Tone.ACT, block(*lines))
