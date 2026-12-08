@@ -316,7 +316,7 @@ Collects the pair results of linked members from the games Riot lists, a few acc
 Keeps the pair results of every linked member who didn't opt out.
 
 - fields: cursor: int
-- `riot() -> RiotClient` — Return the client the bot asks Riot with; tests replace it with a fake.
+- `riot() -> RiotApi` — Return the client the bot asks Riot with; tests replace it with a fake.
 - `@Cog.periodic async check_pairs() -> None` — Collect one round of pair results.
 - `async check() -> None` — Run one round.
 

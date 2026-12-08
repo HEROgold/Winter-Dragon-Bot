@@ -216,6 +216,13 @@ feat(clash): rebuild Riot brackets as tournaments and show results (#572).
 - `upgrade() -> None` — Apply this revision.
 - `downgrade() -> None` — Undo this revision.
 
+## `winter_dragon.migrations.versions.2026_12_08_c43e29f85f59_feat_clash_pair_results_from_games_membe_` — `src/winter_dragon/migrations/versions/2026_12_08_c43e29f85f59_feat_clash_pair_results_from_games_membe_.py`
+feat(clash): pair results from games members played together (#573).
+
+- module names: revision: str, down_revision: str | None, branch_labels: str | None, depends_on: str | None
+- `upgrade() -> None` — Apply this revision.
+- `downgrade() -> None` — Undo this revision.
+
 ## `winter_dragon.migrations.versions.2026_12_08_fb6f101d4b78_feat_clash_organiser_approval_and_captai_` — `src/winter_dragon/migrations/versions/2026_12_08_fb6f101d4b78_feat_clash_organiser_approval_and_captai_.py`
 feat(clash): organiser approval and captains pick placement (#570).
 
