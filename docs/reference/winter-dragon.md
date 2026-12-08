@@ -63,8 +63,9 @@ The features a member's data belongs to, as the data page groups it; a feature r
 ### `@dataclass class DataCategory`
 A feature's name on the data page, and the tables that hold its data; creating one registers it.
 
-- fields: name: str, tables: tuple[type[LifecycleModel], ...]
+- fields: name: str, tables: tuple[type[LifecycleModel], ...], note: str, link: str
 - `@staticmethod registered_for(model: type[LifecycleModel]) -> DataCategory | None` — Return the category ``model``'s table is registered under; ``None`` if none.
+- `@staticmethod named(name: str) -> DataCategory | None` — Return the category going by ``name``; ``None`` if no feature registered one.
 - `@staticmethod of(model: type[LifecycleModel]) -> str` — Return the name of the category ``model`` is registered under, else its cog package's name in words.
 
 ## `winter_dragon.event_logger` — `src/winter_dragon/event_logger.py`

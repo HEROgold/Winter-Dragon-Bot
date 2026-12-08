@@ -246,3 +246,20 @@ def test_unlinking_removes_the_account(member: TestClient, bind: Engine, monkeyp
 
     assert _linked(bind) == []
     assert "No Riot accounts linked yet." in member.get(PAGE).text
+
+
+def test_the_member_turns_the_collection_of_their_pair_results_off_and_on(member: TestClient, bind: Engine) -> None:
+    from winter_dragon.cogs.clash.pairs import opted_out  # noqa: PLC0415
+
+    assert "Collection is on." in member.get(PAGE).text
+
+    member.post(f"{PAGE}/collection/off", data={"csrf_token": _csrf(member)})
+
+    with Session(bind) as session:
+        assert opted_out(session) == {MEMBER_ID}
+    assert "Collection is off for you." in member.get(PAGE).text
+
+    member.post(f"{PAGE}/collection/on", data={"csrf_token": _csrf(member)})
+
+    with Session(bind) as session:
+        assert opted_out(session) == set()

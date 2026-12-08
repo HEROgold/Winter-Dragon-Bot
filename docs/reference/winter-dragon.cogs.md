@@ -267,6 +267,59 @@ Cog for League of Legends Clash.
 - `@Cog.component async back_button(interaction: ComponentInteraction) -> None` — Show the panel again, leaving the picker.
 - `@Cog.modal async form_submit(interaction: ModalSubmitInteraction, setting: str) -> None` — Store the deadline, or the naming pattern and banner, a form was submitted with, and show the panel again.
 
+## `winter_dragon.cogs.clash.pairs` — `src/winter_dragon/cogs/clash/pairs.py`
+Pair results: how often two linked members won games they played in one team, kept per queue and nothing else.
+
+- module names: FLEX_QUEUE, SOLO_DUO_QUEUE, CLASH_QUEUES
+- `queue_ids(queue: PairQueue) -> tuple[int, ...]` — Return the Riot queue IDs ``queue`` stands for; none for Ranked 5s while no ID is configured.
+- `type PairKey = tuple[int, int, PairQueue]`
+- `type Tally = tuple[int, int]`
+- `opted_out(session: Session) -> set[int]` — Return the members who turned collection off.
+- `opt_out(session: Session, user_id: int) -> None` — Turn collection off for ``user_id``; their earlier results stay until they delete them.
+- `opt_in(session: Session, user_id: int) -> None` — Turn collection back on for ``user_id``.
+- `async collect_pairs(riot: RiotApi, accounts: Sequence[LinkedAccount], budget: Budget, skipped: Collection[int], reading: Collection[int] | None=None) -> dict[PairKey, Tally]` — Read the latest games of ``accounts`` in each queue's turn and count the pairs; members in ``skipped`` are left out.
+- `store_pairs(session: Session, totals: Mapping[PairKey, Tally]) -> bool` — Replace the stored totals of the pairs in ``totals`` with them; return whether anything changed.
+- `results_with(session: Session, user_id: int, others: Iterable[int]) -> dict[int, Tally]` — Return the games and wins ``user_id`` has with each of ``others``, over all queues; pairs without games are left out.
+
+### `class PairQueue(StrEnum)`
+The queues pair results are kept for, in the order they are collected.
+
+- attributes: CLASH, RANKED_5S, FLEX, SOLO_DUO
+
+### `class PairSettings`
+Settings for collecting pair results, in the ``cogs.ini`` section.
+
+- attributes: check_hours, max_lookups, games_per_queue, members_per_round, ranked_5s_queue
+
+### `class PairResult(LifecycleModel, table=True)`
+Games two members won or lost together in one queue. ``user_a`` is the smaller ID of the two.
+
+- fields: ownership: ClassVar[Ownership], anonymised: ClassVar[tuple[str, ...]], user_a: int, user_b: int, queue:
+  PairQueue, games: int, wins: int
+
+### `class CollectionOptOut(LifecycleModel, table=True)`
+A member who turned pair collection off. Deleting the row turns it back on.
+
+- fields: ownership: ClassVar[Ownership], natural_key: ClassVar[tuple[str, ...]], user_id: int
+
+### `class DeleteEmptiedPairs(MemberHiddenHook)`
+A pair result whose other member already deleted it is deleted with this member's side, not kept anonymously.
+
+- attributes: tables
+- `@classmethod on_member_hidden(session: Session, member_id: Snowflake) -> None` — Delete the pair results the member ``member_id`` shares with someone who deleted theirs.
+- `@classmethod on_rows_hidden(session: Session, member_id: Snowflake, model: type[LifecycleModel], ids: Collection[int]) -> set[int]` — Delete the chosen pair results whose other side is gone; the rest are anonymised as usual.
+
+## `winter_dragon.cogs.clash.pairs_cog` — `src/winter_dragon/cogs/clash/pairs_cog.py`
+Collects the pair results of linked members from the games Riot lists, a few accounts at a time.
+
+### `class ClashPlayerData(Cog)`
+Keeps the pair results of every linked member who didn't opt out.
+
+- fields: cursor: int
+- `riot() -> RiotClient` — Return the client the bot asks Riot with; tests replace it with a fake.
+- `@Cog.periodic async check_pairs() -> None` — Collect one round of pair results.
+- `async check() -> None` — Run one round.
+
 ## `winter_dragon.cogs.clash.placement` — `src/winter_dragon/cogs/clash/placement.py`
 Placing by hand: an organiser reviews, swaps and approves the bot's proposal, or captains pick from the pool.
 

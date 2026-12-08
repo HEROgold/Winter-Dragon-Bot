@@ -306,6 +306,7 @@ The Profile's Riot accounts page: link a Riot account through Discord or an icon
 - `@router.post async new_challenge(request: Request, account: SignedIn, bind: Database, riot: Riot, riot_id: str='') -> Response` — Open an icon challenge for the account going by the typed Riot ID.
 - `@router.post async check_icon(request: Request, challenge_id: int, account: SignedIn, bind: Database, riot: Riot) -> Response` — Link the challenge's account if it wears the challenge's icon now, or say why not.
 - `@router.post unlink_account(linked_id: int, account: SignedIn, bind: Database) -> Response` — Unlink the member's linked account ``linked_id``; someone else's, or one already gone, is left be.
+- `@router.post choose_collection(choice: str, account: SignedIn, bind: Database) -> Response` — Turn the collection of the member's pair results off (``off``) or on (``on``); any other choice is left be.
 
 ### `@dataclass class ChallengeRow`
 One open icon challenge on the page, with its expiry in the visitor's zone.
@@ -372,7 +373,7 @@ One table's worth of what the bot stores about a member: which table, and how ma
 ### `@dataclass class RecordGroup`
 The records of one feature, as the data page groups them.
 
-- fields: name: str, records: tuple[DataRecord, ...]
+- fields: name: str, records: tuple[DataRecord, ...], note: str, link: str
 - `@property summary -> str` — How many rows the feature's tables hold, in words.
 
 ### `@dataclass class RecordRow`

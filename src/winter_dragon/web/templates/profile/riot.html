@@ -29,6 +29,15 @@
     {% endif %}
   </section>
 
+  <section class="panel" aria-labelledby="collection-title">
+    <h2 id="collection-title">Games with other members</h2>
+    <p>Winter Dragon counts the games you and other linked members won together, per queue, to place Clash teams. It keeps the number of games and wins, and no match, account or time. {% if collecting %}Collection is on.{% else %}Collection is off for you.{% endif %} Deleting these results on <a href="/me">Your data</a> doesn't stop the collection; this does.</p>
+    <form method="post" action="{{ page.path }}/collection/{{ 'off' if collecting else 'on' }}">
+      <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+      <button class="button" type="submit">{% if collecting %}Turn collection off{% else %}Turn collection on{% endif %}</button>
+    </form>
+  </section>
+
   <section class="panel" aria-labelledby="consent-title">
     <h2 id="consent-title">Before you link</h2>
     <p>Linking an account opts you in to Winter Dragon collecting its Clash and ranked data from Riot, as the <a href="/privacy">privacy policy</a> describes. Winter Dragon stores the account's Riot ID, PUUID, region and how you proved it's yours. To opt out, unlink the account here, or delete its data on <a href="/me">Your data</a>.</p>
