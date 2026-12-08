@@ -7,10 +7,10 @@ lazy from sqlmodel import Session
 lazy from wd_db.extension.lifecycle import alive, create_or_restore
 lazy from wd_discord import is_network_error
 
+from .brackets import results_of
+from .pool import draw_due, is_drawn, placed_user_ids, pool_of
 lazy from .board import DayListing, registration_board
-lazy from .brackets import results_of
 lazy from .placement import awaiting_approval
-lazy from .pool import draw_due, is_drawn, placed_user_ids, pool_of
 lazy from .registration import ClashRegistration, apply_deadline, listed_on, registration_of, riot_ids_of
 lazy from .schedule import clash_of, digest, is_skipped, open_clashes
 lazy from .settings import settings_of

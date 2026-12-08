@@ -10,7 +10,7 @@ lazy from winter_dragon.cogs.riot.client import RiotClient
 lazy from winter_dragon.cogs.riot.linking import LinkedAccount
 
 from .brackets import Budget
-from .pairs import PairSettings, collect_pairs, opted_out, store_pairs
+from .pairs import PairSettings, collect_pairs, collect_ranks, opted_out, store_pairs, store_ranks
 
 
 if TYPE_CHECKING:
@@ -49,8 +49,10 @@ class ClashPlayerData(Cog):
         reading = self._next_members(members)
         async with self.riot() as riot:
             found = await collect_pairs(riot, accounts, Budget(PairSettings.max_lookups), skipped, reading)
+            ranks = await collect_ranks(riot, accounts, Budget(PairSettings.max_lookups), reading - skipped)
         with Session(self.bind) as session:
-            if store_pairs(session, found):
+            changed = store_pairs(session, found)
+            if store_ranks(session, ranks) or changed:
                 session.commit()
 
     def _next_members(self, members: Sequence[int]) -> set[int]:
