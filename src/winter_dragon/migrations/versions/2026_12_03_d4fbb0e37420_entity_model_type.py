@@ -7,6 +7,7 @@ Create Date: 2026-12-03 13:39:26.211322
 
 import sqlalchemy as sa
 from alembic import op
+from sqlalchemy.dialects import postgresql
 
 
 revision: str = "d4fbb0e37420"
@@ -77,28 +78,8 @@ def upgrade() -> None:
         sa.Column("puuid", sa.String(), nullable=False),
         sa.Column("game_name", sa.String(), nullable=False),
         sa.Column("tag_line", sa.String(), nullable=False),
-        sa.Column(
-            "platform",
-            sa.Enum(
-                "BR1",
-                "EUN1",
-                "EUW1",
-                "JP1",
-                "KR",
-                "LA1",
-                "LA2",
-                "ME1",
-                "NA1",
-                "OC1",
-                "RU",
-                "SG2",
-                "TR1",
-                "TW2",
-                "VN2",
-                name="platform",
-            ),
-            nullable=False,
-        ),
+        # iconchallenge above already created the "platform" type.
+        sa.Column("platform", postgresql.ENUM(name="platform", create_type=False), nullable=False),
         sa.Column("proven_by", sa.Enum("DISCORD_CONNECTION", "ICON_CHALLENGE", name="provenby"), nullable=False),
         sa.PrimaryKeyConstraint("id"),
     )
@@ -144,3 +125,5 @@ def downgrade() -> None:
     )
     op.drop_table("iconchallenge")
     # ### end Alembic commands ###
+    sa.Enum(name="provenby").drop(op.get_bind(), checkfirst=True)
+    sa.Enum(name="platform").drop(op.get_bind(), checkfirst=True)
