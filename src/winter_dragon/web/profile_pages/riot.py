@@ -21,6 +21,7 @@ lazy from wd_types.clock import utc_now
 
 # FOUND is built when the module loads, so ConnectedAccount can't be lazy.
 from winter_dragon.cogs.riot.linking import ConnectedAccount
+lazy from winter_dragon.cogs.clash.pairs import opt_in, opt_out, opted_out
 lazy from winter_dragon.cogs.riot.client import RiotApi
 lazy from winter_dragon.cogs.riot.linking import (
     LINKING_PAGE,
@@ -124,9 +125,11 @@ def _context(  # noqa: PLR0913 - the page context takes the form's state as well
     with Session(bind) as session:
         linked = list(linked_accounts(session, user_id))
         challenges = [ChallengeRow(row, zone) for row in open_challenges(session, user_id, now)]
+        collecting = user_id not in opted_out(session)
     linked_puuids = {row.puuid for row in linked}
     return {
         "linked": linked,
+        "collecting": collecting,
         "challenges": challenges,
         "found": None if found is None else [account for account in found if account.puuid not in linked_puuids],
         "error": error,
@@ -276,5 +279,17 @@ def unlink_account(linked_id: int, account: SignedIn, bind: Database) -> Respons
     """Unlink the member's linked account ``linked_id``; someone else's, or one already gone, is left be."""
     with Session(bind) as session:
         unlink(session, int(account.id), linked_id)
+        session.commit()
+    return see_other(PATH)
+
+
+@router.post("/collection/{choice}", dependencies=[Depends(checked_csrf)])
+def choose_collection(choice: str, account: SignedIn, bind: Database) -> Response:
+    """Turn the collection of the member's pair results off (``off``) or on (``on``); any other choice is left be."""
+    with Session(bind) as session:
+        if choice == "off":
+            opt_out(session, int(account.id))
+        elif choice == "on":
+            opt_in(session, int(account.id))
         session.commit()
     return see_other(PATH)
