@@ -15,6 +15,10 @@ updates:
     multi-ecosystem-group: "dependencies"
     cooldown:
       default-days: 7
+    ignore:
+      # sentry-sdk 3 removes the tracing API wd-discord uses; drop this once #646 ports it.
+      - dependency-name: "sentry-sdk"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: "github-actions"
     directory: "/"
     patterns: ["*"]
