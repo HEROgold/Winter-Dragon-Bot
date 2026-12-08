@@ -17,7 +17,7 @@ from winter_dragon.cogs.clash.registration_cog import ClashRegistrations
 from winter_dragon.cogs.clash.schedule import ClashDay, store_days
 from winter_dragon.cogs.clash.settings import change_settings
 from winter_dragon.cogs.riot.api import ClashPhase, ClashTournament
-from winter_dragon.cogs.riot.linking import LinkedAccount, ProvenBy
+from winter_dragon.cogs.riot.linking import LinkedAccount
 from winter_dragon.cogs.riot.routing import Platform
 from winter_dragon.cogs.team.service import create_team, join
 
@@ -59,7 +59,6 @@ def link(engine: Engine, user_id: int, platform: Platform = Platform.EUW1, name:
         game_name=name,
         tag_line="EUW",
         platform=platform,
-        proven_by=ProvenBy.ICON_CHALLENGE,
     )
     with Session(engine) as session:
         session.add(account)

@@ -15,7 +15,7 @@ lazy from sqlmodel import Session, col, select, update
 lazy from wd_discord.snowflake import Snowflake
 
 lazy from winter_dragon.cogs.privacy.domain import category_rows, hide_member_rows, purge_rows
-lazy from winter_dragon.cogs.riot.linking import IconChallenge, LinkedAccount
+lazy from winter_dragon.cogs.riot.linking import LinkedAccount
 
 from .pairs import OfficialRank, PairResult
 from .pool import ClashPoolMember
@@ -65,19 +65,14 @@ class RiotDeletions(LoggerMixin):
         wanted = set(identifiers)
         with Session(self.bind) as session:
             accounts = list(session.exec(select(LinkedAccount).where(col(LinkedAccount.puuid).in_(wanted))))
-            challenges = list(session.exec(select(IconChallenge).where(col(IconChallenge.puuid).in_(wanted))))
-            matched = {account.puuid for account in accounts} | {challenge.puuid for challenge in challenges}
+            matched = {account.puuid for account in accounts}
             self._forget(session, [account.id for account in accounts if account.id is not None])
             session.commit()
             known = {(account.user_id, account.id or 0) for account in accounts if account.deleted_at is None}
             gone = [account.id for account in accounts if account.deleted_at is not None and account.id is not None]
-            users = {account.user_id for account in accounts} | {challenge.user_id for challenge in challenges}
+            users = {account.user_id for account in accounts}
             fresh: dict[int, dict[type[LifecycleModel], set[int]]] = {
-                user: {
-                    LinkedAccount: {account_id for owner, account_id in known if owner == user},
-                    IconChallenge: {challenge.id or 0 for challenge in challenges if challenge.user_id == user},
-                }
-                for user in users
+                user: {LinkedAccount: {account_id for owner, account_id in known if owner == user}} for user in users
             }
         purge_rows(self.bind, LinkedAccount, gone)
         for user, chosen in fresh.items():

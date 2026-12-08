@@ -17,9 +17,7 @@
     <dt>Your data</dt><dd>Rows Winter Dragon stores because you used a feature. Each one holds your Discord user ID.</dd>
     <dt>Server data</dt><dd>Rows a Discord server's admins created, such as its settings. Server data belongs to the server, not to one member.</dd>
     <dt>Command usage</dt><dd>A count, per day, of how often a user ran each command in each Discord server.</dd>
-    <dt>Linked Riot account</dt><dd>A Riot Games account you proved is yours and connected to your Discord user ID on the dashboard.</dd>
-    <dt>Discord connection</dt><dd>A Riot Games account you connected to your Discord profile in Discord's settings. With your permission, Discord tells Winter Dragon which Riot accounts you connected.</dd>
-    <dt>Profile icon challenge</dt><dd>Proving an account is yours by setting the profile icon Winter Dragon picks in the League of Legends client, within 10 minutes. Winter Dragon never sees your Riot password.</dd>
+    <dt>Linked Riot account</dt><dd>A Riot Games account you typed the Riot ID of and connected to your Discord user ID on the dashboard.</dd>
     <dt>Riot ID</dt><dd>Your name and tag in League of Legends, such as <code>Name#EUW</code>. You can change it.</dd>
     <dt>PUUID</dt><dd>Riot's permanent ID for an account. It doesn't change when the Riot ID changes.</dd>
     <dt>Region</dt><dd>The Riot server an account plays on, such as EUW (Europe West).</dd>
@@ -53,7 +51,7 @@
   <p>Winter Dragon doesn't store message content or presence. <a href="/me">Your data</a> lists every row stored about you.</p>
 
   <h2>Riot accounts</h2>
-  <p>League of Legends features need a linked Riot account. You link it on this dashboard, with the Riot connection on your Discord profile or with a profile icon challenge. For the Discord connection, Winter Dragon asks Discord for your connections once, reads the Riot Games ones, and revokes the permission right away; it stores nothing about your other connections. Winter Dragon stores which of the two ways proved each account. Linking an account is consent to collecting this data about it:</p>
+  <p>League of Legends features need a linked Riot account. You link it on this dashboard by typing its Riot ID. Winter Dragon doesn't check that the account is yours. Linking an account is consent to collecting this data about it:</p>
   <ul>
     <li>Riot ID, PUUID and region;</li>
     <li>official ranks;</li>
@@ -79,7 +77,7 @@
     <tbody>
       <tr><td>Hetzner</td><td>All stored data, database backups and log files</td><td>Server hosting</td><td>Helsinki, Finland</td></tr>
       <tr><td>Discord</td><td>Command replies and posts, which can contain your data</td><td>Running the bot</td><td>Discord's privacy policy applies</td></tr>
-      <tr><td>Riot Games</td><td>PUUID and region of linked accounts, and the Riot ID you type for a profile icon challenge. Your IP address and browser details, when the dashboard shows the challenge's icon.</td><td>Fetching Riot account data, and showing the icon to set</td><td>Riot's privacy policy applies</td></tr>
+      <tr><td>Riot Games</td><td>PUUID and region of linked accounts, from the Riot ID you type.</td><td>Fetching Riot account data</td><td>Riot's privacy policy applies</td></tr>
       <tr><td>Sentry</td><td>Error reports, performance traces and log messages. These can contain your Discord user ID and server ID. For dashboard requests also your IP address, request headers and cookies.</td><td>Finding and fixing errors</td><td>Germany (EU)</td></tr>
       <tr><td>Google Fonts</td><td>Your IP address and browser details, when a dashboard page loads</td><td>Serving the dashboard's font</td><td>Google's privacy policy applies</td></tr>
     </tbody>

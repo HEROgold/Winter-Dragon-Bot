@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Generator
 
     from wd_discord.client import NetworkError
-    from wd_discord.entities.user import CurrentUser, UserConnection, UserGuild
+    from wd_discord.entities.user import CurrentUser, UserGuild
     from wd_discord.resources.user.user import User
     from wd_discord.snowflake import Snowflake
 
@@ -35,9 +35,6 @@ CALLBACK_PATH = "/auth/discord/callback"
 SCOPES = f"{OAuthScopes.IDENTIFY} {OAuthScopes.GUILDS}"
 """What the dashboard asks for: who the member is, and which guilds they are in."""
 
-CONNECTIONS_SCOPES = f"{OAuthScopes.IDENTIFY} {OAuthScopes.CONNECTIONS}"
-"""What linking a Riot account through Discord asks for: who the member is, and the accounts they connected."""
-
 logger = get_logger(__name__)
 
 
@@ -47,14 +44,6 @@ class Granted:
 
     user: User
     guild_ids: frozenset[Snowflake]
-
-
-@dataclass(frozen=True)
-class Connected:
-    """What reading a member's connections learned: who granted it, and the accounts they connected to Discord."""
-
-    user_id: Snowflake
-    connections: tuple[UserConnection, ...]
 
 
 def callback_url(path: str) -> URL:
@@ -91,14 +80,6 @@ def _authorize(state: str, scopes: str, redirect: URL, *, prompt: str) -> URL:
     return URL(f"{URLS().oauth2_authorize}?{query}")
 
 
-def connections_authorization_url(state: str, path: str) -> URL:
-    """Return the Discord page asking the member to share their connections, which sends ``state`` back to ``path``.
-
-    Always shows the consent page, so the member sees that the dashboard asks for their connections.
-    """
-    return _authorize(state, CONNECTIONS_SCOPES, callback_url(path), prompt="consent")
-
-
 async def _read_once[T](code: str, redirect: URL, read: Callable[[Client], Awaitable[T]]) -> T | None:
     """Exchange ``code`` for an access token, ``read`` with it, then revoke it at once (ADR 0006); the token is never kept.
 
@@ -114,22 +95,6 @@ async def _read_once[T](code: str, redirect: URL, read: Callable[[Client], Await
             found = await read(user)
         await revoke_token(application, granted.access_token)
     return found
-
-
-async def read_connections(code: str, path: str) -> Connected | None:
-    """Return who authorized ``code`` at the callback ``path``, and the accounts they connected; ``None`` on refusal."""
-
-    async def read(user: Client) -> tuple[CurrentUser | NetworkError, Generator[UserConnection] | NetworkError]:
-        return await user.users.me(), await user.users.connections()
-
-    found = await _read_once(code, callback_url(path), read)
-    if found is None:
-        return None
-    me, connections = found
-    if is_network_error(me) or is_network_error(connections):
-        logger.warning(t"Couldn't read the connections of a member: {me if is_network_error(me) else connections}")
-        return None
-    return Connected(me.id, tuple(connections))
 
 
 async def signed_in_user(code: str) -> Granted | None:

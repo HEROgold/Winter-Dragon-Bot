@@ -263,6 +263,7 @@ Cog for League of Legends Clash.
 - `@Cog.command async schedule(interaction: GuildCommandInteraction) -> None` — Show the season's Clashes, each done, on now or to come; an organiser can skip one that is to come.
 - `@Cog.component async skip_button(interaction: ComponentInteraction, day_id: str) -> None` — Skip the Clash the button names, or take its skip back; only organisers may, and only before it begins.
 - `@Cog.component async change_button(interaction: ComponentInteraction, setting: str) -> None` — Flip a toggle, or open the menu or form that changes the setting the clicked button names.
+- `riot() -> RiotApi` — Return the client the bot asks Riot with; tests replace it with a fake.
 - `@Cog.component async pick_menu(interaction: ComponentInteraction, setting: str) -> None` — Store the channel, role or strategy chosen from a picker, and show the panel again.
 - `@Cog.component async back_button(interaction: ComponentInteraction) -> None` — Show the panel again, leaving the picker.
 - `@Cog.modal async form_submit(interaction: ModalSubmitInteraction, setting: str) -> None` — Store the deadline, or the naming pattern and banner, a form was submitted with, and show the panel again.
@@ -504,6 +505,7 @@ The Clash schedule: the Clash days Riot lists, and what a guild posts and makes 
 - `unskip(session: Session, guild_id: Snowflake, clash: Clash) -> None` — Take the guild's skip of ``clash`` back. The caller commits.
 - `state_of(clash: Clash, now: datetime) -> ClashState` — Return where ``clash`` is as of ``now``: over, begun, or still to come.
 - `season(session: Session, platforms: Iterable[Platform], now: datetime) -> list[Clash]` — Return the Clashes on ``platforms`` the bot knows, earliest first: the last few that are done, and all the rest.
+- `async fetch_days(riot: RiotApi, bind: Engine | Connection, platforms: Collection[Platform]) -> dict[Platform, RiotUnavailable]` — Ask ``riot`` for each platform's Clashes and store their days.
 - `async guild_member_accounts(client: Client, bind: Engine | Connection, guild_id: Snowflake) -> list[LinkedAccount]` — Return the linked accounts of the guild's members; a member who left brings none.
 - `async guild_platforms(client: Client, bind: Engine | Connection, guild_id: Snowflake) -> set[Platform]` — Return the platforms the linked accounts of the guild's members play on; a member who left brings none.
 - `clash_of(session: Session, day_id: int) -> Clash | None` — Return the Clash that the stored day ``day_id`` belongs to, with all its days; ``None`` when there is no such day.
@@ -559,7 +561,7 @@ Keeps the Clash days Riot lists, and has each guild that turned its schedule on 
 Asks Riot which Clashes are on for every guild that uses Clash, then has each guild with its schedule on announce them.
 
 - `@property announcer -> Announcer` — What posts and makes the guilds' Clashes.
-- `riot() -> RiotClient` — Return the client the bot asks Riot with; tests replace it with a fake.
+- `riot() -> RiotApi` — Return the client the bot asks Riot with; tests replace it with a fake.
 - `@Cog.periodic async check_schedule() -> None` — Fetch the Clash days of every platform a scheduled guild's members play on, then announce them.
 - `async check(now: datetime) -> None` — Run one check as of ``now``: fetch days for every guild that uses Clash, announce in those with a schedule.
 - `async fetch_days(platforms: Collection[Platform]) -> None` — Ask Riot for each platform's Clashes and store their days; a platform Riot can't answer keeps its stored days.
@@ -1033,8 +1035,8 @@ match-v5's ``MatchDto``: one game.
 ## `winter_dragon.cogs.riot.client` — `src/winter_dragon/cogs/riot/client.py`
 Ask Riot's API about accounts, ranks, Clash and games.
 
-- module names: NOT_FOUND, LOL, KEY_HEADER, ACCOUNT, ACTIVE_REGION, SUMMONER, LEAGUE_ENTRIES, CLASH_TOURNAMENTS,
-  CLASH_PLAYERS, CLASH_TEAM, MATCH_IDS, MATCH
+- module names: NOT_FOUND, LOL, TOO_MANY_REQUESTS, KEY_HEADER, ACCOUNT, ACTIVE_REGION, SUMMONER, LEAGUE_ENTRIES,
+  CLASH_TOURNAMENTS, CLASH_PLAYERS, CLASH_TEAM, MATCH_IDS, MATCH, SHARED_LIMIT
 
 ### `class RiotUnavailable(BaseError)`
 Riot couldn't be asked, refused, or answered something unexpected; the message says which, for the user.
@@ -1053,6 +1055,13 @@ The Riot API calls features make; :class:`RiotClient` sends them, the fake clien
 - `async match_ids(platform: Platform, puuid: Puuid, *, queue: int | None=None, start: int=0, count: int=20, start_time: datetime | None=None) -> list[str] | RiotUnavailable` — match-v5: the IDs of the latest games of ``puuid``, newest first; filtered by ``queue`` and ``start_time``.
 - `async match(platform: Platform, match_id: str) -> Match | RiotUnavailable | None` — match-v5: the game ``match_id``, played on ``platform``.
 
+### `@dataclass class RateLimit`
+Spaces requests so a key stays under Riot's limits, counted apart for each route.
+
+- fields: limits: tuple[tuple[int, float], ...], clock: Callable[[], float], sleep: Callable[[float], Awaitable[None]]
+- `@classmethod of_key() -> RateLimit` — Return the limits :class:`RiotSettings` names.
+- `async wait(route: str) -> None` — Return when one more request to ``route`` fits every limit, and count it.
+
 ### `class RiotClient(LoggerMixin)`
 Asks Riot's API; use as ``async with RiotClient() as riot``.
 
@@ -1067,56 +1076,23 @@ Asks Riot's API; use as ``async with RiotClient() as riot``.
 - `@with_known_exception async match_ids(platform: Platform, puuid: Puuid, *, queue: int | None=None, start: int=0, count: int=20, start_time: datetime | None=None) -> list[str]` — match-v5: the IDs of the latest games of ``puuid``, newest first; filtered by ``queue`` and ``start_time``.
 - `@with_known_exception async match(platform: Platform, match_id: str) -> Match | None` — match-v5: the game ``match_id``, played on ``platform``.
 
-## `winter_dragon.cogs.riot.cog` — `src/winter_dragon/cogs/riot/cog.py`
-Background upkeep of the Riot linking tables, which the bot runs whatever feature uses them.
-
-### `class RiotAccounts(Cog)`
-Deletes expired icon challenges for good, every :attr:`LinkingSettings.challenge_minutes` minutes.
-
-- `@Cog.periodic async purge_challenges() -> None` — Delete the icon challenges that expired.
-
 ## `winter_dragon.cogs.riot.linking` — `src/winter_dragon/cogs/riot/linking.py`
-Linking a Riot account to a member, once they proved they own it.
+Linking a Riot account to a member, by the Riot ID they type.
 
-- module names: RIOT_CONNECTION, LINKING_PAGE
-- `async connected_accounts(riot: RiotApi, connections: Iterable[UserConnection]) -> list[ConnectedAccount]` — Return the League accounts behind the verified Riot connections among ``connections``, each once.
+- module names: LINKING_PAGE
+- `async link_riot_id(session: Session, riot: RiotApi, user_id: int, riot_id: RiotId) -> LinkedAccount` — Link the account going by ``riot_id`` to the member ``user_id``; linking it again refreshes its Riot ID.
 - `linked_accounts(session: Session, user_id: int) -> Generator[LinkedAccount]` — Yield the member ``user_id``'s linked accounts, by Riot ID.
 - `is_linked(session: Session, user_id: int, puuid: Puuid) -> bool` — Whether the member ``user_id`` linked the account ``puuid``.
-- `link(session: Session, user_id: int, account: ConnectedAccount, proven_by: ProvenBy) -> LinkedAccount` — Link ``account`` to the member ``user_id``, proven by ``proven_by``; linking it again refreshes its Riot ID.
+- `link(session: Session, user_id: int, account: ConnectedAccount) -> LinkedAccount` — Link ``account`` to the member ``user_id``; linking it again refreshes its Riot ID.
 - `unlink(session: Session, user_id: int, linked_id: int | None) -> bool` — Unlink the member ``user_id``'s linked account ``linked_id``; whether there was one. The caller commits.
-- `open_challenges(session: Session, user_id: int, now: datetime) -> Generator[IconChallenge]` — Yield the member ``user_id``'s icon challenges that haven't expired at ``now``, soonest to expire first.
-- `purge_expired_challenges(session: Session, now: datetime) -> int` — Delete every icon challenge expired at ``now``, for good; return how many. The caller commits.
-- `async start_challenge(session: Session, riot: RiotApi, user_id: int, riot_id: RiotId, now: datetime, dice: random.Random | None=None) -> IconChallenge` — Open an icon challenge for the account going by ``riot_id``, replacing the member's open one for it.
-- `async check_challenge(session: Session, riot: RiotApi, user_id: int, challenge_id: int | None, now: datetime) -> LinkedAccount` — Link the account of the member ``user_id``'s challenge ``challenge_id`` if it wears the challenge's icon at ``now``.
 
-### `class LinkingSettings`
-Settings for linking Riot accounts, in their ``cogs.ini`` section.
-
-- attributes: challenge_minutes, last_starter_icon, icon_url
-
-### `class ProvenBy(StrEnum)`
-How a member proved they own a linked account.
-
-- attributes: DISCORD_CONNECTION, ICON_CHALLENGE
-- `@property label -> str` — The proof in words, as the dashboard shows it.
-
-### `class RiotAccountRow(LifecycleModel)`
-What a linked account and an open icon challenge share: the member who owns it, and the Riot account it names.
+### `class LinkedAccount(LifecycleModel, table=True)`
+A Riot account a member linked; Clash and Ranked tracking follow it. ``user_id`` owns it.
 
 - fields: ownership: ClassVar[Ownership], natural_key: ClassVar[tuple[str, ...]], user_id: int, puuid: str, game_name:
   str, tag_line: str, platform: Platform
 - `@property riot_id -> RiotId` — The account's Riot ID, as Riot last spelled it.
 - `@property connected -> ConnectedAccount` — The account this row names.
-
-### `class LinkedAccount(RiotAccountRow, table=True)`
-A Riot account a member proved is theirs; Clash and Ranked tracking follow it. ``user_id`` owns it.
-
-- fields: proven_by: ProvenBy
-
-### `class IconChallenge(RiotAccountRow, table=True)`
-An open icon challenge: the member links the account once it wears ``icon_id``, before ``expires_at``.
-
-- fields: icon_id: int, expires_at: datetime
 
 ### `@dataclass class ConnectedAccount`
 A Riot account read from Riot, ready to link: who it is now, and where it plays.
@@ -1158,7 +1134,7 @@ Settings for the Riot API client, in its ``cogs.ini`` section.
 ### `class RiotSettings`
 The bot's Riot API key, and how it talks to Riot.
 
-- attributes: api_key, account_route, request_timeout
+- attributes: api_key, account_route, request_timeout, requests_per_second, requests_per_two_minutes, max_retry_wait
 
 ## `winter_dragon.cogs.riot.testing` — `src/winter_dragon/cogs/riot/testing.py`
 A :class:`~winter_dragon.cogs.riot.client.RiotApi` that answers from memory, so no test calls Riot.

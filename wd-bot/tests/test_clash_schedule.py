@@ -28,7 +28,7 @@ from winter_dragon.cogs.clash.schedule import (
 from winter_dragon.cogs.clash.schedule_cog import ClashSchedule
 from winter_dragon.cogs.clash.settings import GuildClashSettings, change_settings
 from winter_dragon.cogs.riot.api import ClashPhase, ClashTournament
-from winter_dragon.cogs.riot.linking import LinkedAccount, ProvenBy
+from winter_dragon.cogs.riot.linking import LinkedAccount
 from winter_dragon.cogs.riot.routing import Platform
 from winter_dragon.cogs.riot.testing import FakeRiotClient
 
@@ -66,7 +66,6 @@ def _link(engine: Engine, user_id: int, platform: Platform) -> None:
         game_name="Player",
         tag_line="EUW",
         platform=platform,
-        proven_by=ProvenBy.ICON_CHALLENGE,
     )
     with Session(engine) as session:
         session.add(account)
@@ -683,6 +682,89 @@ async def test_restoring_a_skipped_clash_announces_it_again(
     with Session(engine) as session:
         assert list(session.exec(alive(SkippedClash))) == []
     assert [button["label"] for button in _buttons(_last_card(discord))] == ["Skip"]
+
+
+async def test_turning_the_schedule_on_announces_the_clash_straight_away(
+    engine: Engine,
+    riot: FakeRiotClient,
+    discord: RecordingClient,
+    make_component_interaction: ComponentInteractionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _link(engine, 3, Platform.EUW1)
+    with Session(engine) as session:
+        change_settings(session, GUILD, channel_id=CHANNEL)
+        session.commit()
+    cog = _clash_cog(engine, discord, monkeypatch)
+    cog.riot = lambda: riot  # type: ignore[method-assign]
+    click = make_component_interaction("clash-set:schedule", guild_id=GUILD, permissions=MANAGER)
+
+    await Clash.change_button.invoke(cog, click, ["schedule"])
+
+    assert len(_posts(discord)) == 1
+    assert [event.json["name"] for event in _events(discord)] == ["Worlds Clash Day 1", "Worlds Clash Day 2"]
+
+
+@pytest.mark.parametrize("toggle", ["registration", "tracking"])
+async def test_turning_another_feature_on_announces_nothing(
+    toggle: str,
+    engine: Engine,
+    riot: FakeRiotClient,
+    discord: RecordingClient,
+    make_component_interaction: ComponentInteractionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _link(engine, 3, Platform.EUW1)
+    with Session(engine) as session:
+        change_settings(session, GUILD, channel_id=CHANNEL)
+        session.commit()
+    cog = _clash_cog(engine, discord, monkeypatch)
+    cog.riot = lambda: riot  # type: ignore[method-assign]
+    click = make_component_interaction(f"clash-set:{toggle}", guild_id=GUILD, permissions=MANAGER)
+
+    await Clash.change_button.invoke(cog, click, [toggle])
+
+    assert _posts(discord) == []
+
+
+async def test_turning_the_schedule_off_announces_nothing(
+    engine: Engine,
+    riot: FakeRiotClient,
+    discord: RecordingClient,
+    make_component_interaction: ComponentInteractionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _link(engine, 3, Platform.EUW1)
+    _enable(engine)
+    cog = _clash_cog(engine, discord, monkeypatch)
+    cog.riot = lambda: riot  # type: ignore[method-assign]
+    click = make_component_interaction("clash-set:schedule", guild_id=GUILD, permissions=MANAGER)
+
+    await Clash.change_button.invoke(cog, click, ["schedule"])
+
+    assert _posts(discord) == []
+    assert _events(discord) == []
+
+
+async def test_a_riot_outage_while_turning_the_schedule_on_still_answers_the_panel(
+    engine: Engine,
+    discord: RecordingClient,
+    make_component_interaction: ComponentInteractionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _link(engine, 3, Platform.EUW1)
+    cog = _clash_cog(engine, discord, monkeypatch)
+    cog.riot = lambda: FakeRiotClient(down=True)  # type: ignore[method-assign]
+    click = make_component_interaction("clash-set:schedule", guild_id=GUILD, permissions=MANAGER)
+
+    await Clash.change_button.invoke(cog, click, ["schedule"])
+
+    assert discord.interaction_responses()[-1]["type"] == 7
+    assert _posts(discord) == []
+
+
+def test_riot_is_asked_for_the_schedule_once_a_week() -> None:
+    assert ScheduleSettings.check_hours == 7 * 24
 
 
 async def test_only_organisers_skip_a_clash(

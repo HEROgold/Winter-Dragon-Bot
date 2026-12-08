@@ -19,26 +19,28 @@ from wd_db.extension.lifecycle import LifecycleModel, Ownership
 lazy from wd_db.extension.lifecycle import alive, alive_by_id, soft_delete, upsert
 lazy from wd_discord import is_network_error
 
+lazy from winter_dragon.cogs.riot.client import RiotUnavailable
 lazy from winter_dragon.cogs.riot.linking import LinkedAccount
 lazy from winter_dragon.cogs.riot.routing import Platform
 lazy from winter_dragon.config import CogConfig
 
 
 if TYPE_CHECKING:
-    lazy from collections.abc import Iterable, Sequence
+    lazy from collections.abc import Collection, Iterable, Sequence
 
     lazy from sqlalchemy import Connection, Engine
     lazy from wd_discord.client import Client
     lazy from wd_discord.snowflake import Snowflake
 
     lazy from winter_dragon.cogs.riot.api import ClashTournament
+    lazy from winter_dragon.cogs.riot.client import RiotApi
 
 
 class ScheduleSettings:
     """Settings for the Clash schedule, in its ``cogs.ini`` section."""
 
-    check_hours = CogConfig(24)
-    """Hours between asking Riot which Clashes are on; a cancelled Clash day shows up at the next check."""
+    check_hours = CogConfig(7 * 24)
+    """Hours between asking Riot which Clashes are on, a week by default; a cancelled Clash day shows up at the next check."""
     event_hours = CogConfig(5)
     """How many hours a Clash day's Discord event lasts; Discord needs an end time, and Riot gives none."""
     same_clash_days = CogConfig(3)
@@ -290,6 +292,27 @@ def season(session: Session, platforms: Iterable[Platform], now: datetime) -> li
     done = [clash for clash in clashes if state_of(clash, now) is ClashState.DONE]
     coming = [clash for clash in clashes if state_of(clash, now) is not ClashState.DONE]
     return [*done[-ScheduleSettings.done_shown :], *coming]
+
+
+async def fetch_days(
+    riot: RiotApi,
+    bind: Engine | Connection,
+    platforms: Collection[Platform],
+) -> dict[Platform, RiotUnavailable]:
+    """Ask ``riot`` for each platform's Clashes and store their days.
+
+    Returns the platforms Riot couldn't answer, each with why; those keep the days stored before.
+    """
+    unanswered: dict[Platform, RiotUnavailable] = {}
+    for platform in sorted(platforms):
+        listed = await riot.clash_tournaments(platform)
+        if isinstance(listed, RiotUnavailable):
+            unanswered[platform] = listed
+            continue
+        with Session(bind) as session:
+            store_days(session, platform, listed)
+            session.commit()
+    return unanswered
 
 
 async def guild_member_accounts(client: Client, bind: Engine | Connection, guild_id: Snowflake) -> list[LinkedAccount]:

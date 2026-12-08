@@ -6,13 +6,16 @@
 when Riot doesn't know what was asked for. Calls go to the platform or regional route their endpoint needs.
 """
 
+import asyncio
+import time
+from dataclasses import dataclass, field
 lazy from typing import TYPE_CHECKING, Protocol, Self
 lazy from urllib.parse import quote
 
 from pydantic import TypeAdapter
 lazy from herogold.errors import with_known_exception
 lazy from herogold.log import LoggerMixin
-lazy from httpxyz import AsyncClient, RequestError
+lazy from httpxyz import URL, AsyncClient, RequestError, Response
 lazy from pydantic import ValidationError
 lazy from wd_errors import BaseError
 
@@ -32,6 +35,7 @@ lazy from winter_dragon.cogs.riot.settings import RiotSettings
 
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
     from datetime import datetime
 
     from winter_dragon.cogs.riot.routing import Puuid, RiotId
@@ -41,6 +45,8 @@ NOT_FOUND = 404
 """The status Riot answers for an account, team or game it doesn't know."""
 LOL = "lol"
 """The game account-v1's region endpoint is asked about."""
+TOO_MANY_REQUESTS = 429
+"""The status Riot answers once the key used up its limit; ``Retry-After`` says how long to wait."""
 KEY_HEADER = "X-Riot-Token"
 """The header Riot reads the API key from."""
 
@@ -53,6 +59,12 @@ CLASH_PLAYERS = TypeAdapter(list[ClashPlayer])
 CLASH_TEAM = TypeAdapter(ClashTeam)
 MATCH_IDS = TypeAdapter(list[str])
 MATCH = TypeAdapter(Match)
+
+
+def _retry_after(response: Response) -> float:
+    """Return the seconds a 429 asks to wait; a minute when it doesn't say."""
+    asked = response.headers.get("Retry-After", "")
+    return float(asked) if asked.replace(".", "", 1).isdigit() else 60.0
 
 
 class RiotUnavailable(BaseError):  # noqa: N818 - reads as the outcome callers branch on
@@ -123,6 +135,45 @@ class RiotApi(Protocol):
         ...
 
 
+@dataclass
+class RateLimit:
+    """Spaces requests so a key stays under Riot's limits, counted apart for each route.
+
+    Each limit is ``(requests, seconds)``: at most that many requests in any such window.
+    """
+
+    limits: tuple[tuple[int, float], ...]
+    clock: Callable[[], float] = time.monotonic
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
+    _sent: dict[str, list[float]] = field(default_factory=dict)
+
+    @classmethod
+    def of_key(cls) -> RateLimit:
+        """Return the limits :class:`RiotSettings` names."""
+        return cls(((RiotSettings.requests_per_second, 1.0), (RiotSettings.requests_per_two_minutes, 120.0)))
+
+    async def wait(self, route: str) -> None:
+        """Return when one more request to ``route`` fits every limit, and count it."""
+        sent = self._sent.setdefault(route, [])
+        while True:
+            now = self.clock()
+            delay = 0.0
+            for requests, seconds in self.limits:
+                recent = [at for at in sent if at > now - seconds]
+                if len(recent) >= requests:
+                    delay = max(delay, recent[-requests] + seconds - now)
+            if delay <= 0:
+                longest = max(seconds for _, seconds in self.limits)
+                sent[:] = [at for at in sent if at > now - longest]
+                sent.append(now)
+                return
+            await self.sleep(delay)
+
+
+SHARED_LIMIT = RateLimit.of_key()
+"""The limit every client of the bot's own shares, as the key is one for the whole bot."""
+
+
 class RiotClient(LoggerMixin):
     """Asks Riot's API; use as ``async with RiotClient() as riot``."""
 
@@ -132,15 +183,19 @@ class RiotClient(LoggerMixin):
         *,
         api_key: str | None = None,
         account_route: RegionalRoute | None = None,
+        limit: RateLimit | None = None,
     ) -> None:
         """Ask through ``http``, or through a client of its own (closed on exit) when not given.
 
         ``api_key`` and ``account_route`` default to :attr:`RiotSettings.api_key` and :attr:`RiotSettings.account_route`.
+        Requests wait for ``limit``, which defaults to the limit all of the bot's own clients share when the client makes
+        its own HTTP client, and to none when ``http`` is given.
         """
         self._owns_http = http is None
         self.http = http or AsyncClient(timeout=RiotSettings.request_timeout)
         self.api_key = RiotSettings.api_key if api_key is None else api_key
         self.account_route = account_route or RegionalRoute(RiotSettings.account_route)
+        self.limit = limit or (SHARED_LIMIT if self._owns_http else None)
 
     async def __aenter__(self) -> Self:
         """Enter the context, returning the client."""
@@ -150,6 +205,22 @@ class RiotClient(LoggerMixin):
         """Close the HTTP client, if it's this object's own."""
         if self._owns_http:
             await self.http.aclose()
+
+    async def _send(self, url: str, params: dict[str, str] | None) -> Response:
+        """Send one GET to ``url``, after the key's limit allows it.
+
+        Raises:
+            RiotUnavailable: the request failed.
+
+        """
+        if self.limit is not None:
+            await self.limit.wait(URL(url).host)
+        try:
+            return await self.http.get(url, params=params, headers={KEY_HEADER: self.api_key})
+        except RequestError as error:
+            self.logger.warning(t"Riot request failed: {error!r}")
+            msg = "Riot can't be reached right now."
+            raise RiotUnavailable(msg) from error
 
     async def _get[T](self, url: str, answer: TypeAdapter[T], params: dict[str, str] | None = None) -> T | None:
         """Return Riot's answer at ``url`` as ``answer``; ``None`` on 404.
@@ -161,12 +232,15 @@ class RiotClient(LoggerMixin):
         if not self.api_key:
             msg = "The bot has no Riot API key set up."
             raise RiotUnavailable(msg)
-        try:
-            response = await self.http.get(url, params=params, headers={KEY_HEADER: self.api_key})
-        except RequestError as error:
-            self.logger.warning(t"Riot request failed: {error!r}")
-            msg = "Riot can't be reached right now."
-            raise RiotUnavailable(msg) from error
+        response = await self._send(url, params)
+        if response.status_code == TOO_MANY_REQUESTS:
+            wait = _retry_after(response)
+            if wait > RiotSettings.max_retry_wait:
+                self.logger.warning(t"Riot asked to wait {wait} seconds for {response.url.path}; not waiting")
+                msg = "Riot's limit for the bot is used up. Try again in a few minutes."
+                raise RiotUnavailable(msg)
+            await (self.limit.sleep(wait) if self.limit else asyncio.sleep(wait))
+            response = await self._send(url, params)
         if response.status_code == NOT_FOUND:
             return None
         if response.is_error:
