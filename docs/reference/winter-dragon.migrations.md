@@ -174,6 +174,13 @@ feat(clash): /clash schedule lists the season and organisers can skip a Clash (#
 - `upgrade() -> None` — Apply this revision.
 - `downgrade() -> None` — Undo this revision.
 
+## `winter_dragon.migrations.versions.2026_12_08_2d9e21619571_feat_clash_clash_pool_bench_and_the_auto_` — `src/winter_dragon/migrations/versions/2026_12_08_2d9e21619571_feat_clash_clash_pool_bench_and_the_auto_.py`
+feat(clash): clash pool, bench and the automatic draw (#569).
+
+- module names: revision: str, down_revision: str | None, branch_labels: str | None, depends_on: str | None
+- `upgrade() -> None` — Apply this revision.
+- `downgrade() -> None` — Undo this revision.
+
 ## `winter_dragon.migrations.versions.2026_12_08_2f430ad20d48_feat_clash_post_each_clash_and_make_its_` — `src/winter_dragon/migrations/versions/2026_12_08_2f430ad20d48_feat_clash_post_each_clash_and_make_its_.py`
 feat(clash): post each Clash and make its Discord events (#566).
 
