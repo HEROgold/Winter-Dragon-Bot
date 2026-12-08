@@ -4,6 +4,7 @@ Each action takes an open session and leaves committing to the caller. An action
 :class:`~wd_errors.Refused` saying why, for the player; the caller then drops the session's changes.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 lazy from typing import TYPE_CHECKING, override
 
@@ -169,6 +170,34 @@ def matches_of(session: Session, tournament: Tournament) -> list[TournamentMatch
     return list(session.exec(query))
 
 
+ExternalCheck = Callable[[Session, int], str | None]
+"""A check a feature registers for tournaments it runs itself: it returns why the bracket can't be changed, or ``None``."""
+EXTERNAL_BRACKETS: list[ExternalCheck] = []
+"""The checks of features that build tournament brackets themselves, such as Clash."""
+
+
+def require_managed_id(session: Session, tournament_id: int | None) -> None:
+    """Refuse when another feature runs the bracket of tournament ``tournament_id``, so nobody starts or edits it here."""
+    if tournament_id is None:
+        return
+    for check in EXTERNAL_BRACKETS:
+        reason = check(session, tournament_id)
+        if reason is not None:
+            raise Refused(reason)
+
+
+def require_managed(session: Session, tournament: Tournament) -> None:
+    """Refuse when another feature runs ``tournament``'s bracket."""
+    require_managed_id(session, tournament.id)
+
+
+def require_managed_match(session: Session, match_id: int) -> None:
+    """Refuse when another feature runs the bracket of match ``match_id``."""
+    match = session.get(TournamentMatch, match_id)
+    if match is not None:
+        require_managed_id(session, match.tournament_id)
+
+
 def _id(record: Tournament | Team | TournamentEntry | TournamentMatch | MatchVote | TournamentSignup | EntryPlayer) -> int:
     """Return a stored record's ID."""
     if record.id is None:
@@ -210,6 +239,7 @@ def _logged_at(row: MatchEvent | LineupChange) -> datetime:
 
 def sign_up(session: Session, tournament: Tournament, user_id: Snowflake) -> None:
     """Sign ``user_id`` up for a solo tournament."""
+    require_managed(session, tournament)
     if tournament.status is not TournamentStatus.SIGNUP:
         msg = "Sign-up for this tournament is closed."
         raise Refused(msg)
@@ -233,6 +263,7 @@ def open_signups_of(session: Session, user_id: Snowflake) -> Generator[Tournamen
 
 def withdraw(session: Session, tournament: Tournament, user_id: Snowflake) -> None:
     """Take ``user_id`` out of the tournament before it starts; a captain leaving withdraws their entry."""
+    require_managed(session, tournament)
     if tournament.status is not TournamentStatus.SIGNUP:
         msg = "The tournament has started; ask the organiser to forfeit your matches instead."
         raise Refused(msg)
@@ -424,6 +455,7 @@ def add_player(
     user_id: Snowflake,
 ) -> None:
     """Add the team member ``user_id`` to ``entry``'s players, for its captain."""
+    require_managed(session, tournament)
     if tournament.status is not TournamentStatus.SIGNUP:
         msg = "The tournament has started; entries can't change any more."
         raise Refused(msg)
@@ -448,6 +480,7 @@ def remove_player(
     user_id: Snowflake,
 ) -> None:
     """Take ``user_id`` off ``entry``'s players, for its captain; the captain stays."""
+    require_managed(session, tournament)
     if tournament.status is not TournamentStatus.SIGNUP:
         msg = "The tournament has started; entries can't change any more."
         raise Refused(msg)
@@ -478,6 +511,7 @@ def entry_of_captain(session: Session, tournament: Tournament, captain_id: Snowf
 
 def start(session: Session, tournament: Tournament, rng: Random) -> None:
     """Form the teams of a solo tournament, then lay out the bracket and give the byes their wins."""
+    require_managed(session, tournament)
     if tournament.status is not TournamentStatus.SIGNUP:
         msg = "The tournament has started already."
         raise Refused(msg)
@@ -684,6 +718,7 @@ def following_phase(phase: MatchPhase) -> MatchPhase | None:
 
 def advance(session: Session, match: TournamentMatch, actor_id: Snowflake) -> None:
     """Move ``match`` on to its next phase: from ready to the bans, the picks, and live."""
+    require_managed_id(session, match.tournament_id)
     if match.phase is MatchPhase.READY and clashes(session, match):
         msg = "A player is in both lineups; drop them from one side first."
         raise Refused(msg)
@@ -699,6 +734,7 @@ def report(
     forfeit: bool = False,
 ) -> None:
     """Record ``winner_id`` as the winner of ``match``: by playing it live, or because the other team forfeited."""
+    require_managed_id(session, match.tournament_id)
     if match.phase.decided:
         msg = "This match is decided already."
         raise Refused(msg)
@@ -720,6 +756,7 @@ def _end_temporary_teams(session: Session, entries: Sequence[TournamentEntry]) -
 
 def cancel(session: Session, tournament: Tournament) -> None:
     """Call the tournament off: soft-delete it and everything in it, so none of it is seen again."""
+    require_managed(session, tournament)
     tournament_id = _id(tournament)
     match_ids = [_id(match) for match in matches_of(session, tournament)]
     votes = list(session.exec(alive(MatchVote).where(col(MatchVote.match_id).in_(match_ids))))
@@ -820,6 +857,7 @@ def change_lineup(session: Session, tournament: Tournament, entry: TournamentEnt
     The entry's players change, and so does the lineup of its next match while that match is ready or in its draft.
     A live or decided match keeps its lineup. The change is logged, with the match it applied to if any.
     """
+    require_managed(session, tournament)
     if tournament.status not in ACTIVE:
         msg = "That tournament is over."
         raise Refused(msg)
@@ -939,6 +977,7 @@ def _in_lineup(session: Session, match: TournamentMatch, user_id: Snowflake) -> 
 
 def draft(session: Session, match: TournamentMatch, captain_id: Snowflake, kind: DraftKind, value: str) -> None:
     """Record ``captain_id``'s team banning or picking ``value`` in ``match``, during that phase."""
+    require_managed_id(session, match.tournament_id)
     phase = MatchPhase.BAN if kind is DraftKind.BAN else MatchPhase.PICK
     if match.phase is not phase:
         msg = f"This match isn't in its {kind.value} phase."
@@ -968,6 +1007,7 @@ def open_vote(
     actor_id: Snowflake,
 ) -> MatchVote:
     """Open a vote on ``question`` among ``options`` for the players of ``match``, recording who opened it."""
+    require_managed_id(session, match.tournament_id)
     if match.phase.decided:
         msg = "This match is decided already."
         raise Refused(msg)
@@ -983,6 +1023,7 @@ def open_vote(
 
 def close_vote(session: Session, vote: MatchVote, actor_id: Snowflake) -> None:
     """Close ``vote`` so it takes no more answers, recording who closed it."""
+    require_managed_match(session, vote.match_id)
     vote.open = False
     session.add(vote)
     match = stored(session, TournamentMatch, vote.match_id, "This vote is gone.")
@@ -991,6 +1032,7 @@ def close_vote(session: Session, vote: MatchVote, actor_id: Snowflake) -> None:
 
 def cast(session: Session, vote: MatchVote, user_id: Snowflake, choice: int) -> None:
     """Record ``user_id``'s answer ``choice`` to ``vote``, replacing their earlier one."""
+    require_managed_match(session, vote.match_id)
     if not vote.open:
         msg = "This vote is closed."
         raise Refused(msg)

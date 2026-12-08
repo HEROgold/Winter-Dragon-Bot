@@ -168,7 +168,57 @@ The handlers behind an organiser's approval panel.
 One Clash day of the board: its entries, and the Riot ID each confirmed member plays on.
 
 - fields: day: ClashDay, listed: Sequence[Listed], riot_ids: Mapping[int, str], pool: Sequence[int], drawn: bool,
-  awaiting: bool
+  awaiting: bool, results: Sequence[str]
+
+## `winter_dragon.cogs.clash.brackets` — `src/winter_dragon/cogs/clash/brackets.py`
+Riot's Clash brackets, rebuilt as tournaments from the games the guild's players played.
+
+- module names: QUEUES, DAY_LENGTH, READ_FOR
+- `group_games(games: Iterable[SeenGame]) -> list[BracketGames]` — Group ``games`` into brackets: games that share a team and are both main or both consolation games.
+- `async collect_games(riot: RiotApi, day: ClashDay, accounts: Iterable[LinkedAccount], budget: Budget) -> list[SeenGame]` — Read the Clash games of ``accounts`` on ``day`` and look up both Riot teams of each; return the games found.
+- `window_of(day: ClashDay) -> tuple[datetime, datetime]` — Return when the bot reads the games of ``day``: from its start to a day after it is over.
+- `is_over(day: ClashDay, now: datetime) -> bool` — Whether ``day`` has run its course at ``now``.
+- `is_followed(session: Session, registration: ClashRegistration, day: ClashDay, now: datetime) -> bool` — Whether the bot still reads the games of ``day``: it started, and its brackets aren't finished yet.
+- `players_of(session: Session, registration: ClashRegistration, day: ClashDay) -> set[int]` — Return the members the games of ``day`` are read from: confirmed players of its entries and of its brackets.
+- `has_bracket(session: Session, registration: ClashRegistration, day: ClashDay) -> bool` — Whether a Riot bracket of ``day`` was built for ``registration``.
+- `sync_brackets(session: Session, registration: ClashRegistration, clash: Clash, day: ClashDay, found: Sequence[BracketGames], accounts: Mapping[str, LinkedAccount], organiser_id: int) -> bool` — Make a tournament of each bracket in ``found``, or bring the one made before up to date; return whether anything changed.
+- `finish_over(session: Session, registration: ClashRegistration, day: ClashDay) -> bool` — Mark the tournaments of ``day`` finished; return whether any changed.
+- `results_of(session: Session, registration: ClashRegistration, day: ClashDay) -> list[str]` — Return each guild team's run on ``day``, game by game, for the results on the board.
+
+### `class ClashBracket(LifecycleModel, table=True)`
+A tournament the bot built from one Riot bracket of a Clash day.
+
+- fields: ownership: ClassVar[Ownership], natural_key: ClassVar[tuple[str, ...]], tournament_id: int, day_id: int,
+  registration_id: int, consolation: bool
+
+### `class ClashTeam(LifecycleModel, table=True)`
+What the bot knows of a Riot Clash team in one bracket: its Riot ID and tier. The PUUIDs of its players aren't kept.
+
+- fields: ownership: ClassVar[Ownership], natural_key: ClassVar[tuple[str, ...]], bracket_id: int, team_id: int,
+  riot_team_id: str, tier: int
+
+### `@dataclass class SeenTeam`
+A Riot Clash team that played a game, as clash-v1 names it, and the PUUIDs of its players in that game.
+
+- fields: riot_id: str, name: str, tier: int, played: frozenset[str]
+
+### `@dataclass class SeenGame`
+One Clash game between two Riot teams.
+
+- fields: match_id: str, at: datetime, first: SeenTeam, second: SeenTeam, winner: str
+- `@property loser -> str` — The Riot ID of the team that lost.
+
+### `@dataclass class BracketGames`
+The games of one bracket, in the order they were played.
+
+- fields: consolation: bool, games: Sequence[SeenGame]
+- `@property team_ids -> set[str]` — The Riot IDs of the teams in the bracket.
+
+### `@dataclass class Budget`
+How many more accounts and teams one round may ask Riot about.
+
+- fields: left: int
+- `spend() -> bool` — Use one lookup; return whether any was left.
 
 ## `winter_dragon.cogs.clash.cards` — `src/winter_dragon/cogs/clash/cards.py`
 The messages Clash shows: the setup panel and the pickers its Change buttons open.
@@ -1399,7 +1449,7 @@ Whether a team was drawn for one occasion or is kept.
 ### `class TeamOrigin(StrEnum)`
 How a team came to be.
 
-- attributes: CREATED, VOICE_SPLIT, TEXT_SPLIT, SOLO_TOURNAMENT, CLASH_POOL, CLIENT_FIRST
+- attributes: CREATED, VOICE_SPLIT, TEXT_SPLIT, SOLO_TOURNAMENT, CLASH_POOL, CLIENT_FIRST, CLASH_OPPONENT
 
 ### `class Team(LifecycleModel, table=True)`
 A group of members, from any guild, apart from any tournament; it belongs to no guild.
@@ -1684,7 +1734,8 @@ One player's answer to a vote; voting again changes it.
 ## `winter_dragon.cogs.tournament.service` — `src/winter_dragon/cogs/tournament/service.py`
 What can happen to a tournament: signing up, forming teams, running the bracket, drafting and voting.
 
-- module names: PHASES: StateMachine[MatchPhase, MatchStep, PhaseContext]
+- module names: ExternalCheck, EXTERNAL_BRACKETS: list[ExternalCheck], PHASES: StateMachine[MatchPhase, MatchStep,
+  PhaseContext]
 - `visible_tournaments(session: Session, guild_id: Snowflake, user_id: Snowflake, channel_id: Snowflake | None, *, include_over: bool=False) -> Generator[Tournament]` — Yield the guild's tournaments that ``user_id`` organises, signed up for, or that are posted in ``channel_id``, by name.
 - `posts_of(session: Session, tournament: Tournament) -> Generator[TournamentPost]` — Yield the tournament's posts.
 - `add_post(session: Session, tournament: Tournament, channel_id: Snowflake, message_id: Snowflake) -> None` — Record that the tournament is shown by ``message_id`` in ``channel_id``.
@@ -1694,6 +1745,9 @@ What can happen to a tournament: signing up, forming teams, running the bracket,
 - `roster(session: Session, entry: TournamentEntry) -> list[Snowflake]` — Return the user IDs of the entry's players.
 - `rosters_of(session: Session, entries: Iterable[TournamentEntry]) -> dict[int, list[Snowflake]]` — Return the user IDs of each entry's players, by entry ID, in one query whatever the number of entries.
 - `matches_of(session: Session, tournament: Tournament) -> list[TournamentMatch]` — Return the tournament's matches, round by round, top to bottom.
+- `require_managed_id(session: Session, tournament_id: int | None) -> None` — Refuse when another feature runs the bracket of tournament ``tournament_id``, so nobody starts or edits it here.
+- `require_managed(session: Session, tournament: Tournament) -> None` — Refuse when another feature runs ``tournament``'s bracket.
+- `require_managed_match(session: Session, match_id: int) -> None` — Refuse when another feature runs the bracket of match ``match_id``.
 - `record_event(session: Session, match: TournamentMatch, kind: MatchEventKind, actor_id: Snowflake, detail: str='') -> None` — Record that ``actor_id`` did ``kind`` in ``match`` now, with a short ``detail``.
 - `match_log(session: Session, match: TournamentMatch) -> list[MatchEvent | LineupChange]` — Return what happened in ``match``: its events, and the lineup changes made for it, oldest first.
 - `sign_up(session: Session, tournament: Tournament, user_id: Snowflake) -> None` — Sign ``user_id`` up for a solo tournament.

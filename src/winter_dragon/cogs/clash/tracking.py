@@ -19,6 +19,7 @@ lazy from winter_dragon.cogs.team.models import TeamOrigin
 lazy from winter_dragon.cogs.team.service import create_temporary_teams
 lazy from winter_dragon.config import CogConfig
 
+from .brackets import has_bracket
 from .pool import pool_member
 from .registration import TEAM_SIZE, ClashEntry, ClashEntryPlayer, ClashRegistration, Confirmation, listed_on
 
@@ -115,6 +116,8 @@ def apply_client(
         by_user.setdefault(account.user_id, []).append(account)
     changed = False
     for day in clash.days:
+        if has_bracket(session, registration, day):
+            continue
         seen = _seen_on(day, polled, accounts)
         on_team = {account.puuid for found in seen.values() for account in found.members}
         listed = listed_on(session, registration, day)

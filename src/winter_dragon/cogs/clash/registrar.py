@@ -8,6 +8,7 @@ lazy from wd_db.extension.lifecycle import alive, create_or_restore
 lazy from wd_discord import is_network_error
 
 lazy from .board import DayListing, registration_board
+lazy from .brackets import results_of
 lazy from .placement import awaiting_approval
 lazy from .pool import draw_due, is_drawn, placed_user_ids, pool_of
 lazy from .registration import ClashRegistration, apply_deadline, listed_on, registration_of, riot_ids_of
@@ -103,6 +104,7 @@ class Registrar(LoggerMixin):
             [member.user_id for member in pooled],
             drawn=is_drawn(session, registration, day),
             awaiting=awaiting_approval(session, registration, day),
+            results=results_of(session, registration, day),
         )
 
     async def _post(
