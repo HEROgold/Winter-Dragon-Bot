@@ -8,7 +8,7 @@ lazy from wd_db.extension.lifecycle import alive
 lazy from wd_discord.snowflake import Snowflake
 lazy from wd_types.clock import utc_now
 
-lazy from winter_dragon.cogs.riot.client import RiotClient
+lazy from winter_dragon.cogs.riot.client import RiotApi, RiotClient
 
 lazy from .announce import Announcer
 lazy from .schedule import ScheduleSettings, fetch_days, guild_platforms
@@ -33,9 +33,9 @@ class ClashSchedule(Cog):
         """What posts and makes the guilds' Clashes."""
         return Announcer(self.bot.client, self.bind)
 
-    def riot(self) -> RiotClient:
+    def riot(self) -> RiotApi:
         """Return the client the bot asks Riot with; tests replace it with a fake."""
-        return RiotClient()
+        return RiotClient()  # ty: ignore[invalid-return-type]
 
     @Cog.periodic(seconds=lambda: ScheduleSettings.check_hours * 3600)
     async def check_schedule(self) -> None:

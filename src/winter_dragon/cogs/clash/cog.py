@@ -19,7 +19,7 @@ lazy from wd_discord.permissions import Permissions
 lazy from wd_errors import Refused
 lazy from wd_types.clock import utc_now
 
-lazy from winter_dragon.cogs.riot.client import RiotClient
+lazy from winter_dragon.cogs.riot.client import RiotApi, RiotClient
 lazy from winter_dragon.cogs.riot.linking import LINKING_PAGE
 lazy from winter_dragon.config import Settings
 
@@ -227,9 +227,9 @@ class Clash(GroupCog, name="clash", description="League of Legends Clash"):
         if chosen is Setting.SCHEDULE and stored.schedule_enabled:
             await self._announce_now(guild_id)
 
-    def riot(self) -> RiotClient:
+    def riot(self) -> RiotApi:
         """Return the client the bot asks Riot with; tests replace it with a fake."""
-        return RiotClient()
+        return RiotClient()  # ty: ignore[invalid-return-type]
 
     async def _announce_now(self, guild_id: Snowflake) -> None:
         """Read the Clash days of the guild's platforms and post its Clashes, without waiting for the weekly check."""

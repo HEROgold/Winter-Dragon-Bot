@@ -263,7 +263,7 @@ Cog for League of Legends Clash.
 - `@Cog.command async schedule(interaction: GuildCommandInteraction) -> None` — Show the season's Clashes, each done, on now or to come; an organiser can skip one that is to come.
 - `@Cog.component async skip_button(interaction: ComponentInteraction, day_id: str) -> None` — Skip the Clash the button names, or take its skip back; only organisers may, and only before it begins.
 - `@Cog.component async change_button(interaction: ComponentInteraction, setting: str) -> None` — Flip a toggle, or open the menu or form that changes the setting the clicked button names.
-- `riot() -> RiotClient` — Return the client the bot asks Riot with; tests replace it with a fake.
+- `riot() -> RiotApi` — Return the client the bot asks Riot with; tests replace it with a fake.
 - `@Cog.component async pick_menu(interaction: ComponentInteraction, setting: str) -> None` — Store the channel, role or strategy chosen from a picker, and show the panel again.
 - `@Cog.component async back_button(interaction: ComponentInteraction) -> None` — Show the panel again, leaving the picker.
 - `@Cog.modal async form_submit(interaction: ModalSubmitInteraction, setting: str) -> None` — Store the deadline, or the naming pattern and banner, a form was submitted with, and show the panel again.
@@ -561,7 +561,7 @@ Keeps the Clash days Riot lists, and has each guild that turned its schedule on 
 Asks Riot which Clashes are on for every guild that uses Clash, then has each guild with its schedule on announce them.
 
 - `@property announcer -> Announcer` — What posts and makes the guilds' Clashes.
-- `riot() -> RiotClient` — Return the client the bot asks Riot with; tests replace it with a fake.
+- `riot() -> RiotApi` — Return the client the bot asks Riot with; tests replace it with a fake.
 - `@Cog.periodic async check_schedule() -> None` — Fetch the Clash days of every platform a scheduled guild's members play on, then announce them.
 - `async check(now: datetime) -> None` — Run one check as of ``now``: fetch days for every guild that uses Clash, announce in those with a schedule.
 - `async fetch_days(platforms: Collection[Platform]) -> None` — Ask Riot for each platform's Clashes and store their days; a platform Riot can't answer keeps its stored days.
