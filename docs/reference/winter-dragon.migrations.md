@@ -181,6 +181,13 @@ feat(clash): post each Clash and make its Discord events (#566).
 - `upgrade() -> None` — Apply this revision.
 - `downgrade() -> None` — Undo this revision.
 
+## `winter_dragon.migrations.versions.2026_12_08_7065c6b82ed7_feat_clash_registration_board_where_capt_` — `src/winter_dragon/migrations/versions/2026_12_08_7065c6b82ed7_feat_clash_registration_board_where_capt_.py`
+feat(clash): registration board where captains enter teams and members confirm each day (#568).
+
+- module names: revision: str, down_revision: str | None, branch_labels: str | None, depends_on: str | None
+- `upgrade() -> None` — Apply this revision.
+- `downgrade() -> None` — Undo this revision.
+
 ## `winter_dragon.migrations.versions.2026_12_08_9ac8047727fa_feat_clash_clash_setup_settings_panel_56_` — `src/winter_dragon/migrations/versions/2026_12_08_9ac8047727fa_feat_clash_clash_setup_settings_panel_56_.py`
 feat(clash): /clash setup settings panel (#565).
 
