@@ -66,6 +66,8 @@ class DayListing:
     """Whether the day's pool was drawn, which turns the pool into the bench."""
     awaiting: bool = False
     """Whether the draw only proposed a placement that no organiser approved yet."""
+    results: Sequence[str] = ()
+    """How each of the guild's teams fared in Riot's brackets of the day, once there were games."""
 
 
 def _player_line(player: ClashEntryPlayer, riot_ids: Mapping[int, str]) -> str:
@@ -113,6 +115,7 @@ def _day_block(
     if shown.pool:
         who = ", ".join(_pool_member(user_id, shown.riot_ids) for user_id in shown.pool)
         lines.append(f"{'Bench' if shown.drawn else 'Pool'}: {who}")
+    lines.extend(shown.results)
     return block(*lines)
 
 
