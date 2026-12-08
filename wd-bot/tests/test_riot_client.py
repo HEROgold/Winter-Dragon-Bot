@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 import httpxyz
 import pytest
 
-from winter_dragon.cogs.riot.client import RiotApi, RiotClient, RiotUnavailable
+from winter_dragon.cogs.riot.client import RateLimit, RiotApi, RiotClient, RiotUnavailable
 from winter_dragon.cogs.riot.routing import Platform, RegionalRoute, RiotId
 from winter_dragon.cogs.riot.testing import FakeRiotClient
 
@@ -218,3 +218,85 @@ async def test_fake_client_answers_what_it_was_given() -> None:
 async def test_fake_client_can_be_down() -> None:
     fake = FakeRiotClient(down=True)
     assert isinstance(await fake.account_by_puuid(PUUID), RiotUnavailable)
+
+
+class _Time:
+    """A clock the tests move by sleeping."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+        self.slept: list[float] = []
+
+    def clock(self) -> float:
+        return self.now
+
+    async def sleep(self, seconds: float) -> None:
+        self.slept.append(seconds)
+        self.now += seconds
+
+
+async def test_requests_over_the_keys_limit_wait_for_the_window_to_pass() -> None:
+    time = _Time()
+    limit = RateLimit(((2, 1.0), (3, 10.0)), clock=time.clock, sleep=time.sleep)
+
+    for _ in range(4):
+        await limit.wait("europe")
+
+    assert time.slept == [1.0, 9.0]
+    assert time.now == 10.0
+
+
+async def test_each_route_has_its_own_limit() -> None:
+    time = _Time()
+    limit = RateLimit(((1, 5.0),), clock=time.clock, sleep=time.sleep)
+
+    await limit.wait("europe")
+    await limit.wait("euw1")
+
+    assert time.slept == []
+
+
+def _limited(answers: list[httpxyz.Response], time: _Time) -> tuple[list[httpxyz.Request], RiotClient]:
+    seen: list[httpxyz.Request] = []
+
+    def respond(request: httpxyz.Request) -> httpxyz.Response:
+        seen.append(request)
+        return answers.pop(0)
+
+    http = httpxyz.AsyncClient(transport=httpxyz.MockTransport(respond))
+    return seen, RiotClient(http, api_key=KEY, limit=RateLimit(((100, 120.0),), clock=time.clock, sleep=time.sleep))
+
+
+async def test_a_429_is_waited_out_once_and_asked_again() -> None:
+    time = _Time()
+    account = {"puuid": PUUID, "gameName": "A", "tagLine": "B"}
+    seen, client = _limited([httpxyz.Response(429, headers={"Retry-After": "3"}), httpxyz.Response(200, json=account)], time)
+
+    async with client:
+        found = await client.account_by_puuid(PUUID)
+
+    assert not isinstance(found, RiotUnavailable)
+    assert found is not None
+    assert len(seen) == 2
+    assert time.slept == [3.0]
+
+
+async def test_a_429_that_asks_for_a_long_wait_is_not_waited_out() -> None:
+    time = _Time()
+    seen, client = _limited([httpxyz.Response(429, headers={"Retry-After": "600"})], time)
+
+    async with client:
+        assert isinstance(await client.account_by_puuid(PUUID), RiotUnavailable)
+
+    assert len(seen) == 1
+    assert time.slept == []
+
+
+async def test_a_second_429_is_unavailable() -> None:
+    time = _Time()
+    seen, client = _limited([httpxyz.Response(429, headers={"Retry-After": "1"})] * 2, time)
+
+    async with client:
+        assert isinstance(await client.account_by_puuid(PUUID), RiotUnavailable)
+
+    assert len(seen) == 2

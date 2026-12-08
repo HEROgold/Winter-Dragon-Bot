@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Clash cards</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="discord-cards/style.css">
+  <link rel="stylesheet" href="discord-cards/v2.css">
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="e-done" viewBox="0 0 20 20"><circle cx="10" cy="10" r="5" fill="#5E6B74"/></symbol>
+    <symbol id="e-here" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="#F4F7F9"/><circle cx="10" cy="10" r="5" fill="#1E5AA0"/></symbol>
+    <symbol id="e-next" viewBox="0 0 20 20"><circle cx="10" cy="10" r="4.5" fill="none" stroke="#5E6B74" stroke-width="2"/></symbol>
+  </svg>
+
+  <header class="intro">
+    <h1>Clash cards</h1>
+    <p>The cards the Clash commands send, drawn as Components V2 containers, in the order a guild meets them. They mirror what the bot builds in <code>winter_dragon/cogs/clash</code>.</p>
+  </header>
+
+  <section class="row">
+    <div class="notes">
+      <h2>1. Registration board</h2>
+      <p>One message per Clash, one block per day. A team lists each player with their answer, and who plays on which account. The buttons sit under each day that is still to come.</p>
+      <p>After the day is over, the block ends with how each team fared in Riot's brackets.</p>
+    </div>
+    <div class="discord">
+      <div class="msg"><div class="avatar bot">WD</div><div class="body">
+        <div class="who">Winter Dragon <span class="tag">APP</span> <span class="time">Today at 19:02</span></div>
+        <div class="container" style="--bar:#1E5AA0">
+          <div class="td"><span class="h2">Worlds Clash (EUW)</span><br>Captains enter a team for each day. Everyone listed confirms with the account they play on.</div>
+          <hr class="sep">
+          <div class="td"><strong>Worlds Clash Day 1</strong><br>Starts <span class="ts">Sat 17:00</span>. Answer by <span class="ts">Fri 17:00</span>.<br><strong>Zeri Mains</strong><br><span class="mention">@rimewolf</span> Confirmed, plays Rime#EUW (in the client)<br><span class="mention">@fen</span> Proposed, plays Fen#EUW<br><span class="mention">@gus</span> Waiting for an answer<br>Open spots: 2<br>Pool: <span class="mention">@sleet</span> plays Sleet#EUW</div>
+          <div class="buttons"><button class="b primary">Enter a team</button><button class="b primary">Join the pool</button><button class="b success">Confirm</button><button class="b danger">Decline</button><button class="b secondary">Leave</button></div>
+          <div class="buttons"><button class="b primary">Pick a player</button><button class="b secondary">Review placement</button></div>
+          <hr class="sep">
+          <div class="td"><strong>Worlds Clash Day 2</strong> (over)<br>Bracket round 1: <strong>Zeri Mains</strong> won against Rivals (tier 3)</div>
+        </div>
+      </div></div>
+    </div>
+  </section>
+
+  <section class="row">
+    <div class="notes">
+      <h2>2. Lock-in reminder</h2>
+      <p>Posted before lock-in opens: which teams are ready, and which are still short of players in the client.</p>
+    </div>
+    <div class="discord">
+      <div class="msg"><div class="avatar bot">WD</div><div class="body">
+        <div class="who">Winter Dragon <span class="tag">APP</span> <span class="time">Today at 19:02</span></div>
+        <div class="container" style="--bar:#1E5AA0">
+          <div class="td"><span class="h2">Worlds Clash Day 1</span><br>Lock-in opens <span class="ts">Sat 16:30</span>.<br>Ready: <span class="mention">@rimewolf</span> (Zeri Mains)<br>Still short, join the team in the client: <span class="mention">@fen</span> (Frost Pups)</div>
+        </div>
+      </div></div>
+    </div>
+  </section>
+
+  <section class="row">
+    <div class="notes">
+      <h2>3. Schedule (B3)</h2>
+      <p>Past Clashes are marked done, the current one is marked, and upcoming ones carry a Skip button that only organisers can use. A skipped Clash gets no post, event or board.</p>
+    </div>
+    <div class="discord">
+      <div class="msg"><div class="avatar bot">WD</div><div class="body">
+        <div class="who">Winter Dragon <span class="tag">APP</span> <span class="time">Today at 19:02</span></div>
+        <div class="ephemeral-note">Only you can see this</div>
+        <div class="container" style="--bar:#1E5AA0">
+          <div class="td"><span class="h2">Clash schedule</span></div>
+          <hr class="sep">
+          <div class="section"><div class="td"><svg width="14" height="14"><use href="#e-done"/></svg> <s>Bard Clash</s> done</div></div>
+          <div class="section"><div class="td"><svg width="14" height="14"><use href="#e-here"/></svg> <strong>Worlds Clash</strong> on now<br>Day 1 <span class="ts">Sat 17:00</span>, Day 2 <span class="ts">Sun 17:00</span></div></div>
+          <div class="section"><div class="td"><svg width="14" height="14"><use href="#e-next"/></svg> <strong>Zeri Clash</strong><br>Day 1 <span class="ts">Sat 12 Dec 17:00</span></div><button class="b secondary">Skip</button></div>
+        </div>
+      </div></div>
+    </div>
+  </section>
+
+  <section class="row">
+    <div class="notes">
+      <h2>4. Settings panel</h2>
+      <p>For members who may manage the server. Each setting has one button: toggles say Turn on or Turn off, the others open a menu or a form. Turning the schedule on posts the next Clash straight away.</p>
+    </div>
+    <div class="discord">
+      <div class="msg"><div class="avatar bot">WD</div><div class="body">
+        <div class="who">Winter Dragon <span class="tag">APP</span> <span class="time">Today at 19:02</span></div>
+        <div class="ephemeral-note">Only you can see this</div>
+        <div class="container" style="--bar:#1E5AA0">
+          <div class="td"><span class="h2">Clash settings</span><br>Next Clash found: Worlds Clash, <span class="ts">Sat 17:00</span></div>
+          <hr class="sep">
+          <div class="section"><div class="td"><strong>Schedule</strong><br>Off</div><button class="b success">Turn on</button></div>
+          <div class="section"><div class="td"><strong>Registration</strong><br>On</div><button class="b danger">Turn off</button></div>
+          <div class="section"><div class="td"><strong>Tracking</strong><br>Off</div><button class="b success">Turn on</button></div>
+          <div class="section"><div class="td"><strong>Channel</strong><br><span class="mention">#clash</span></div><button class="b secondary">Change</button></div>
+          <div class="section"><div class="td"><strong>Placement</strong><br>Captains pick</div><button class="b secondary">Change</button></div>
+        </div>
+      </div></div>
+    </div>
+  </section>
+
+  <section class="row">
+    <div class="notes">
+      <h2>5. Linking card (/clash link)</h2>
+      <p>Replies with a button to the dashboard's Riot accounts page. There, a member types a Riot ID; the bot doesn't check that the account is theirs. The card says what linking consents to and how to opt out.</p>
+    </div>
+    <div class="discord">
+      <div class="msg"><div class="avatar bot">WD</div><div class="body">
+        <div class="who">Winter Dragon <span class="tag">APP</span> <span class="time">Today at 19:02</span></div>
+        <div class="ephemeral-note">Only you can see this</div>
+        <div class="container" style="--bar:#1E5AA0">
+          <div class="td">Link your Riot account on the dashboard by typing its Riot ID. Linking opts you in to Winter Dragon collecting the account's Clash and ranked data; to opt out, unlink it there or delete its data on Your data.</div>
+          <div class="buttons"><button class="b secondary">Link a Riot account</button></div>
+        </div>
+      </div></div>
+    </div>
+  </section>
+</body>
+</html>

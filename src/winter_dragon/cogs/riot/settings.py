@@ -12,3 +12,9 @@ class RiotSettings:
     """The regional route account-v1 is asked on (``americas``, ``asia`` or ``europe``); any of them knows every account."""
     request_timeout = CogConfig(10.0)
     """Seconds a request to Riot may take before it counts as failed."""
+    requests_per_second = CogConfig(20)
+    """How many requests the key allows per second on one route; Riot's personal keys allow 20."""
+    requests_per_two_minutes = CogConfig(100)
+    """How many requests the key allows per two minutes on one route; Riot's personal keys allow 100."""
+    max_retry_wait = CogConfig(30)
+    """Seconds the client waits when Riot asks it to retry after a 429; a longer wait fails the call instead."""

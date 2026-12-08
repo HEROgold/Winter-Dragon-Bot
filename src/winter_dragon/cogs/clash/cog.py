@@ -19,12 +19,24 @@ lazy from wd_discord.permissions import Permissions
 lazy from wd_errors import Refused
 lazy from wd_types.clock import utc_now
 
+lazy from winter_dragon.cogs.riot.client import RiotClient
 lazy from winter_dragon.cogs.riot.linking import LINKING_PAGE
 lazy from winter_dragon.config import Settings
 
 lazy from .announce import Announcer
 lazy from .cards import ScheduleEntry, Setting, SetupControls, picker, schedule_card, setup_panel
-lazy from .schedule import ClashState, clash_of, guild_platforms, is_skipped, next_day, season, skip, state_of, unskip
+lazy from .schedule import (
+    ClashState,
+    clash_of,
+    fetch_days,
+    guild_platforms,
+    is_skipped,
+    next_day,
+    season,
+    skip,
+    state_of,
+    unskip,
+)
 lazy from .settings import (
     DEFAULT_NAMING_PATTERN,
     MAX_BANNER_URL_LENGTH,
@@ -49,9 +61,8 @@ if TYPE_CHECKING:
 
 
 LINK_MESSAGE = (
-    "Link your Riot account on the dashboard, through the Riot connection on your Discord profile or with a profile "
-    "icon. Linking opts you in to Winter Dragon collecting the account's Clash and ranked data; to opt out, unlink it "
-    "there or delete its data on Your data."
+    "Link your Riot account on the dashboard by typing its Riot ID. Linking opts you in to Winter Dragon collecting "
+    "the account's Clash and ranked data; to opt out, unlink it there or delete its data on Your data."
 )
 """The reply to /clash link, above the button; it says what linking consents to and how to opt out."""
 
@@ -213,6 +224,21 @@ class Clash(GroupCog, name="clash", description="League of Legends Clash"):
             await interaction.show_modal(reply)
             return
         await interaction.update(components=[reply])
+        if chosen is Setting.SCHEDULE and stored.schedule_enabled:
+            await self._announce_now(guild_id)
+
+    def riot(self) -> RiotClient:
+        """Return the client the bot asks Riot with; tests replace it with a fake."""
+        return RiotClient()
+
+    async def _announce_now(self, guild_id: Snowflake) -> None:
+        """Read the Clash days of the guild's platforms and post its Clashes, without waiting for the weekly check."""
+        platforms = await guild_platforms(self.bot.client, self.bind, guild_id)
+        if platforms:
+            async with self.riot() as riot:
+                for platform, unavailable in (await fetch_days(riot, self.bind, platforms)).items():
+                    self.logger.warning(t"Could not read the {platform} Clash schedule: {unavailable}")
+        await Announcer(self.bot.client, self.bind).announce(guild_id, platforms, utc_now())
 
     def _form(self, setting: Setting, stored: GuildClashSettings) -> Modal:
         """Return the form that asks for ``setting``'s new value, holding the current one."""

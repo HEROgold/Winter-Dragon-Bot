@@ -8,10 +8,10 @@ lazy from wd_db.extension.lifecycle import alive
 lazy from wd_discord.snowflake import Snowflake
 lazy from wd_types.clock import utc_now
 
-lazy from winter_dragon.cogs.riot.client import RiotClient, RiotUnavailable
+lazy from winter_dragon.cogs.riot.client import RiotClient
 
 lazy from .announce import Announcer
-lazy from .schedule import ScheduleSettings, guild_platforms, store_days
+lazy from .schedule import ScheduleSettings, fetch_days, guild_platforms
 lazy from .settings import GuildClashSettings
 
 
@@ -63,11 +63,5 @@ class ClashSchedule(Cog):
         if not platforms:
             return
         async with self.riot() as riot:
-            for platform in sorted(platforms):
-                listed = await riot.clash_tournaments(platform)
-                if isinstance(listed, RiotUnavailable):
-                    self.logger.warning(t"Could not read the {platform} Clash schedule: {listed}")
-                    continue
-                with Session(self.bind) as session:
-                    store_days(session, platform, listed)
-                    session.commit()
+            for platform, unavailable in (await fetch_days(riot, self.bind, platforms)).items():
+                self.logger.warning(t"Could not read the {platform} Clash schedule: {unavailable}")
