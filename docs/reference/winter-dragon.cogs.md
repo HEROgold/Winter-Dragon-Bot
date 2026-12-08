@@ -518,11 +518,11 @@ Follows the members of guilds that turned tracking on through Riot's Clash API, 
 ### `class ClashTracking(Cog)`
 Marks who is on their Clash team in the client, enters teams made in the client first, and sends the reminder.
 
-- `riot() -> RiotClient` — Return the client the bot asks Riot with; tests replace it with a fake.
+- `riot() -> RiotApi` — Return the client the bot asks Riot with; tests replace it with a fake.
 - `@property registrar -> Registrar` — What edits the boards.
 - `@Cog.periodic async check_tracking() -> None` — Follow the Clash teams of every guild with tracking on.
 - `async check(now: datetime) -> None` — Run one round as of ``now``.
-- `async client_send(channel_id: int, card: object) -> bool` — Send ``card`` to the channel; return whether Discord took it.
+- `async client_send(channel_id: int, card: Container) -> bool` — Send ``card`` to the channel; return whether Discord took it.
 
 ## `winter_dragon.cogs.fuel` — `src/winter_dragon/cogs/fuel.py`
 The /fuel command group: log refuels, and graph fuel efficiency over time.
