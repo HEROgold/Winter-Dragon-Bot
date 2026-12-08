@@ -14,7 +14,9 @@ lazy from wd_types.clock import utc_now
 lazy from winter_dragon.cogs.riot.linking import LinkedAccount
 lazy from winter_dragon.cogs.team.models import Team
 
-lazy from .board import BoardControls
+lazy from .board import BoardControls, ReviewControls, review_panel
+lazy from .cog import is_organiser
+lazy from .placement import approve, movable, open_entry_of, swap, take, waiting
 lazy from .pool import is_in_team, join_pool, leave_pool, pool_member
 lazy from .registrar import Registrar
 lazy from .registration import (
@@ -38,6 +40,7 @@ if TYPE_CHECKING:
     lazy from datetime import datetime
 
     lazy from wd_discord import AnyInteraction
+    lazy from wd_discord.components import Container
 
     from .schedule import Clash
 
@@ -72,7 +75,14 @@ class ClashRegistrations(Cog):
             confirm=self.confirm_button,
             decline=self.decline_button,
             leave=self.leave_button,
+            take=self.take_button,
+            review=self.review_button,
         )
+
+    @property
+    def review_controls(self) -> ReviewControls:
+        """The handlers behind an organiser's approval panel."""
+        return ReviewControls(first=self.swap_first, second=self.swap_second, approve=self.approve_button)
 
     @property
     def registrar(self) -> Registrar:
@@ -295,6 +305,125 @@ class ClashRegistrations(Cog):
             session.commit()
         await self.registrar.refresh(guild_id, clash, utc_now())
         await interaction.respond("You left that day. Your spot is open.", ephemeral=True)
+
+    def _organiser(self, interaction: ComponentInteraction, settings: GuildClashSettings) -> None:
+        if not is_organiser(interaction, settings):
+            msg = "Only organisers can do that."
+            raise Refused(msg)
+
+    def _panel(  # noqa: PLR0913 - the day with its Clash and settings, and who is picked to swap
+        self,
+        session: Session,
+        guild_id: Snowflake,
+        clash: Clash,
+        day: ClashDay,
+        settings: GuildClashSettings,
+        first: int | None = None,
+    ) -> Container:
+        registration = registration_of(session, guild_id, clash)
+        if registration is None:
+            msg = "That Clash has no registration here any more."
+            raise Refused(msg)
+        shown = self.registrar.day_listing(session, registration, day)
+        names = {user_id: shown.riot_ids.get(user_id, f"Member {user_id}") for user_id in movable(session, registration, day)}
+        return review_panel(clash, shown, settings, self.review_controls, names, list(names), first=first)
+
+    @Cog.component("clash-review")
+    async def review_button(self, interaction: ComponentInteraction, day_id: str) -> None:
+        """Show an organiser the proposed placement for the day, with the controls to change and approve it."""
+        guild_id, clash, day, settings = self._day(interaction, day_id)
+        self._organiser(interaction, settings)
+        with Session(self.bind) as session:
+            panel = self._panel(session, guild_id, clash, day, settings)
+        await interaction.respond(components=[panel], ephemeral=True)
+
+    @Cog.component("clash-swap-first")
+    async def swap_first(self, interaction: ComponentInteraction, day_id: str) -> None:
+        """Take the first member of a swap, and ask who to swap them with."""
+        guild_id, clash, day, settings = self._day(interaction, day_id)
+        self._organiser(interaction, settings)
+        values = interaction.values
+        if not values or not values[0].isdecimal():
+            msg = "Pick a member to move."
+            raise Refused(msg)
+        with Session(self.bind) as session:
+            panel = self._panel(session, guild_id, clash, day, settings, first=int(values[0]))
+        await interaction.update(components=[panel])
+
+    @Cog.component("clash-swap-second")
+    async def swap_second(self, interaction: ComponentInteraction, day_id: str, first: str) -> None:
+        """Swap the two picked members' places in the proposal, and show the panel again."""
+        guild_id, clash, day, settings = self._day(interaction, day_id)
+        self._organiser(interaction, settings)
+        values = interaction.values
+        if not values or not values[0].isdecimal() or not first.isdecimal():
+            msg = "Pick who takes their place."
+            raise Refused(msg)
+        with Session(self.bind) as session:
+            registration = registration_of(session, guild_id, clash)
+            if registration is None:
+                msg = "That Clash has no registration here any more."
+                raise Refused(msg)
+            swap(session, registration, day, int(first), int(values[0]))
+            session.commit()
+            panel = self._panel(session, guild_id, clash, day, settings)
+        await self.registrar.refresh(guild_id, clash, utc_now())
+        await interaction.update(components=[panel])
+
+    @Cog.component("clash-approve")
+    async def approve_button(self, interaction: ComponentInteraction, day_id: str) -> None:
+        """Approve the proposed placement: everyone proposed is confirmed."""
+        guild_id, clash, day, settings = self._day(interaction, day_id)
+        self._organiser(interaction, settings)
+        with Session(self.bind) as session:
+            registration = registration_of(session, guild_id, clash)
+            if registration is None:
+                msg = "That Clash has no registration here any more."
+                raise Refused(msg)
+            approve(session, registration, day)
+            session.commit()
+        await self.registrar.refresh(guild_id, clash, utc_now())
+        await interaction.respond("The placement is approved.", ephemeral=True)
+
+    @Cog.component("clash-take")
+    async def take_button(self, interaction: ComponentInteraction, day_id: str) -> None:
+        """Offer a captain with an open spot the members waiting in the pool."""
+        guild_id, clash, day, _ = self._day(interaction, day_id)
+        with Session(self.bind) as session:
+            registration = registration_of(session, guild_id, clash)
+            if registration is None:
+                msg = "That Clash has no registration here any more."
+                raise Refused(msg)
+            open_entry_of(session, registration, day, int(_asker(interaction)))
+            ids = self.registrar.day_listing(session, registration, day).riot_ids
+            pool = [
+                (member.user_id, ids.get(member.user_id, f"Member {member.user_id}"))
+                for member in waiting(session, registration, day)
+            ]
+        if not pool:
+            msg = "Nobody is waiting in the pool."
+            raise Refused(msg)
+        options = [SelectOption(label=name[:100], value=str(user_id)) for user_id, name in pool[:MAX_MENU_OPTIONS]]
+        menu = StringSelect(custom_id=self.take_pick.custom_id(day_id), options=options, placeholder="Choose a player")
+        await interaction.respond("Who do you pick?", components=[ActionRow(components=[menu])], ephemeral=True)
+
+    @Cog.component("clash-take-pick")
+    async def take_pick(self, interaction: ComponentInteraction, day_id: str) -> None:
+        """Place the picked pool member in the captain's open spot."""
+        guild_id, clash, day, settings = self._day(interaction, day_id)
+        values = interaction.values
+        if not values or not values[0].isdecimal():
+            msg = "Pick a player."
+            raise Refused(msg)
+        with Session(self.bind) as session:
+            registration = registration_of(session, guild_id, clash)
+            if registration is None:
+                msg = "That Clash has no registration here any more."
+                raise Refused(msg)
+            take(session, registration, day, int(_asker(interaction)), int(values[0]), settings, utc_now())
+            session.commit()
+        await self.registrar.refresh(guild_id, clash, utc_now())
+        await interaction.respond("They're in your team.", ephemeral=True)
 
 
 __all__ = ["ClashRegistrations", "Confirmation"]

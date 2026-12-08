@@ -149,18 +149,25 @@ Announces Clashes in guilds: one post per Clash in the guild's Clash channel, an
 ## `winter_dragon.cogs.clash.board` — `src/winter_dragon/cogs/clash/board.py`
 The registration board: one message per Clash listing each day's teams, who confirmed, and the buttons to answer.
 
+- `review_panel(clash: Clash, shown: DayListing, settings: GuildClashSettings, controls: ReviewControls, names: Mapping[int, str], movable: Sequence[int], *, first: int | None=None) -> Container` — Return the organiser's panel: the proposal, a menu to move members, and a button to approve it.
 - `registration_board(clash: Clash, days: Sequence[DayListing], settings: GuildClashSettings, controls: BoardControls, now: datetime, *, show_region: bool) -> Container` — Return the board of ``clash``: each day with its teams and members, and buttons while the day is still to come.
 
 ### `@dataclass class BoardControls`
 The handlers behind the board's buttons; each carries the Clash day's ID.
 
 - fields: enter: ComponentHandler, pool: ComponentHandler, confirm: ComponentHandler, decline: ComponentHandler, leave:
-  ComponentHandler
+  ComponentHandler, take: ComponentHandler, review: ComponentHandler
+
+### `@dataclass class ReviewControls`
+The handlers behind an organiser's approval panel.
+
+- fields: first: ComponentHandler, second: ComponentHandler, approve: ComponentHandler
 
 ### `@dataclass class DayListing`
 One Clash day of the board: its entries, and the Riot ID each confirmed member plays on.
 
-- fields: day: ClashDay, listed: Sequence[Listed], riot_ids: Mapping[int, str], pool: Sequence[int], drawn: bool
+- fields: day: ClashDay, listed: Sequence[Listed], riot_ids: Mapping[int, str], pool: Sequence[int], drawn: bool,
+  awaiting: bool
 
 ## `winter_dragon.cogs.clash.cards` — `src/winter_dragon/cogs/clash/cards.py`
 The messages Clash shows: the setup panel and the pickers its Change buttons open.
@@ -209,6 +216,22 @@ Cog for League of Legends Clash.
 - `@Cog.component async back_button(interaction: ComponentInteraction) -> None` — Show the panel again, leaving the picker.
 - `@Cog.modal async form_submit(interaction: ModalSubmitInteraction, setting: str) -> None` — Store the deadline, or the naming pattern and banner, a form was submitted with, and show the panel again.
 
+## `winter_dragon.cogs.clash.placement` — `src/winter_dragon/cogs/clash/placement.py`
+Placing by hand: an organiser reviews, swaps and approves the bot's proposal, or captains pick from the pool.
+
+- `movable(session: Session, registration: ClashRegistration, day: ClashDay) -> list[int]` — Return the members an organiser may move: those proposed into a team, then those on the bench.
+- `swap(session: Session, registration: ClashRegistration, day: ClashDay, first: int, second: int) -> None` — Swap the places of members ``first`` and ``second`` in the proposal.
+- `approve(session: Session, registration: ClashRegistration, day: ClashDay) -> None` — Confirm every member proposed for ``day``, and mark the proposal approved.
+- `awaiting_approval(session: Session, registration: ClashRegistration, day: ClashDay) -> bool` — Whether ``day`` has a proposal that no organiser approved yet.
+- `open_entry_of(session: Session, registration: ClashRegistration, day: ClashDay, captain_id: int) -> Listed` — Return the entry on ``day`` led by ``captain_id`` that has an open spot.
+- `take(session: Session, registration: ClashRegistration, day: ClashDay, captain_id: int, user_id: int, settings: GuildClashSettings, now: datetime) -> None` — Have the captain ``captain_id`` pick ``user_id`` from the pool into an open spot of their team.
+- `waiting(session: Session, registration: ClashRegistration, day: ClashDay) -> list[ClashPoolMember]` — Return the pool members of ``day`` that no team took, in the order they joined.
+
+### `@dataclass class Position`
+Where a member stands in a proposal: in an entry, or on the bench when ``entry`` is ``None``.
+
+- fields: entry: ClashEntry | None, account_id: int | None
+
 ## `winter_dragon.cogs.clash.pool` — `src/winter_dragon/cogs/clash/pool.py`
 The clash pool: members without a team join a Clash day alone, and the draw places them into teams.
 
@@ -220,8 +243,8 @@ The clash pool: members without a team join a Clash day alone, and the draw plac
 - `leave_pool(session: Session, member: ClashPoolMember) -> None` — Take ``member`` out of the pool.
 - `bench_count(session: Session, user_id: int, before: datetime) -> int` — Return how many Clash weeks before ``before`` the member sat on the bench since they last played.
 - `placed_user_ids(session: Session, registration: ClashRegistration, day: ClashDay) -> set[int]` — Return the members listed in a team of ``registration`` on ``day`` that didn't decline.
-- `draw(session: Session, registration: ClashRegistration, day: ClashDay, settings: GuildClashSettings) -> None` — Place the pool of ``day`` and mark the day drawn; the caller commits.
-- `draw_due(session: Session, registration: ClashRegistration, days: Sequence[ClashDay], settings: GuildClashSettings, now: datetime) -> bool` — Draw every day of ``registration`` whose deadline has passed and isn't drawn yet; return whether any was.
+- `draw(session: Session, registration: ClashRegistration, day: ClashDay, settings: GuildClashSettings, *, propose: bool=False) -> None` — Place the pool of ``day`` and mark the day drawn; the caller commits.
+- `draw_due(session: Session, registration: ClashRegistration, days: Sequence[ClashDay], settings: GuildClashSettings, now: datetime) -> bool` — Draw every day of ``registration`` that is due and isn't drawn yet; return whether any was.
 
 ### `class ClashPoolMember(LifecycleModel, table=True)`
 A member waiting in the pool of one Clash day, with the linked account they play on.
@@ -232,7 +255,8 @@ A member waiting in the pool of one Clash day, with the linked account they play
 ### `class ClashDraw(LifecycleModel, table=True)`
 Marks a Clash day of a registration as drawn: its pool was placed, and what is left is the bench.
 
-- fields: ownership: ClassVar[Ownership], natural_key: ClassVar[tuple[str, ...]], registration_id: int, day_id: int
+- fields: ownership: ClassVar[Ownership], natural_key: ClassVar[tuple[str, ...]], registration_id: int, day_id: int,
+  approved: bool
 
 ### `@dataclass class Candidate`
 A member the draw places, and the account they play on.
@@ -246,6 +270,7 @@ Posts a guild's registration boards, edits them as entries change, and applies t
 Keeps a guild's registration boards: one message per Clash, posted once and edited when what it shows changes.
 
 - `async run(guild_id: Snowflake, platforms: Collection[Platform], now: datetime) -> None` — Post a board for each Clash of the guild's platforms that has none, apply deadlines, and edit changed boards.
+- `day_listing(session: Session, registration: ClashRegistration | None, day: ClashDay) -> DayListing` — Return what the board shows for ``day``: its entries, pool or bench, and who plays on which account.
 - `async refresh(guild_id: Snowflake, clash: Clash, now: datetime, *, show_region: bool | None=None) -> None` — Edit the guild's board of ``clash`` when what it shows changed; a Clash without a board is left alone.
 
 ## `winter_dragon.cogs.clash.registration` — `src/winter_dragon/cogs/clash/registration.py`
@@ -270,7 +295,7 @@ Clash registration: the teams a guild enters into each Clash day, and which of t
 ### `class Confirmation(StrEnum)`
 What a listed member answered for one Clash day.
 
-- attributes: PENDING, CONFIRMED, DECLINED
+- attributes: PENDING, PROPOSED, CONFIRMED, DECLINED
 
 ### `class ClashRegistration(LifecycleModel, table=True)`
 A guild's registration for one Clash: the board it posted, edited as entries change.
@@ -311,6 +336,7 @@ The registration board's cog: posts boards, applies the deadline, and answers th
 The registration boards of the guilds that turned registration on.
 
 - `@property controls -> BoardControls` — The handlers behind the board's buttons.
+- `@property review_controls -> ReviewControls` — The handlers behind an organiser's approval panel.
 - `@property registrar -> Registrar` — What posts and edits the boards.
 - `@Cog.periodic async check_boards() -> None` — Post and update the boards of every guild that turned registration on.
 - `async check(now: datetime) -> None` — Run one check as of ``now``.
@@ -322,6 +348,12 @@ The registration boards of the guilds that turned registration on.
 - `@Cog.component async pool_pick(interaction: ComponentInteraction, day_id: str) -> None` — Put the member in the day's pool with the account they picked.
 - `@Cog.component async decline_button(interaction: ComponentInteraction, day_id: str) -> None` — Mark the member as not playing the day; the board shows it without pinging anyone.
 - `@Cog.component async leave_button(interaction: ComponentInteraction, day_id: str) -> None` — Take the member out of their team's entry or the pool for the day, which opens their spot.
+- `@Cog.component async review_button(interaction: ComponentInteraction, day_id: str) -> None` — Show an organiser the proposed placement for the day, with the controls to change and approve it.
+- `@Cog.component async swap_first(interaction: ComponentInteraction, day_id: str) -> None` — Take the first member of a swap, and ask who to swap them with.
+- `@Cog.component async swap_second(interaction: ComponentInteraction, day_id: str, first: str) -> None` — Swap the two picked members' places in the proposal, and show the panel again.
+- `@Cog.component async approve_button(interaction: ComponentInteraction, day_id: str) -> None` — Approve the proposed placement: everyone proposed is confirmed.
+- `@Cog.component async take_button(interaction: ComponentInteraction, day_id: str) -> None` — Offer a captain with an open spot the members waiting in the pool.
+- `@Cog.component async take_pick(interaction: ComponentInteraction, day_id: str) -> None` — Place the picked pool member in the captain's open spot.
 
 ## `winter_dragon.cogs.clash.schedule` — `src/winter_dragon/cogs/clash/schedule.py`
 The Clash schedule: the Clash days Riot lists, and what a guild posts and makes for them.
@@ -450,7 +482,7 @@ Test setup shared by the Clash tests: a stored Clash, linked members, teams, and
 - `async posted(cog: ClashRegistrations, at: datetime=NOW) -> None` — Run one registration check as of ``at``.
 - `board_text(client: RecordingClient) -> str` — Return the text of the board as the bot last sent or edited it.
 - `refusal(client: RecordingClient) -> str` — Return what the bot last told the member: a refusal is an ephemeral reply.
-- `async click(cog: ClashRegistrations, handler: Any, make: Callable[..., ComponentInteraction], user_id: int, day: int, values: list[str] | None=None) -> None` — Have the member ``user_id`` press the button, or pick from the menu, ``handler`` of the day ``day``.
+- `async click(cog: ClashRegistrations, handler: Any, make: Callable[..., ComponentInteraction], user_id: int, day: int, values: list[str] | None=None, *, permissions: Permissions | None=None, params: tuple[str, ...]=()) -> None` — Have the member ``user_id`` press the button, or pick from the menu, ``handler`` of the day ``day``.
 - `async entered(engine: Engine, cog: ClashRegistrations, make: Callable[..., ComponentInteraction], day: int, *members: int) -> int` — Post the board, then have the first of ``members`` enter a new team of them into ``day``; return the team's ID.
 - `seed_history(engine: Engine, user_id: int, *played: bool) -> None` — Give ``user_id`` an earlier Clash week for each of ``played``, oldest first.
 
