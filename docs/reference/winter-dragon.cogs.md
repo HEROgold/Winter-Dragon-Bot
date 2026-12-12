@@ -470,6 +470,22 @@ The registration boards of the guilds that turned registration on.
 - `@Cog.component async take_button(interaction: ComponentInteraction, day_id: str) -> None` — Offer a captain with an open spot the members waiting in the pool.
 - `@Cog.component async take_pick(interaction: ComponentInteraction, day_id: str) -> None` — Place the picked pool member in the captain's open spot.
 
+## `winter_dragon.cogs.clash.riot_deletions` — `src/winter_dragon/cogs/clash/riot_deletions.py`
+Riot forwards its users' deletion requests as lists of account identifiers; this purges what the bot holds for them.
+
+- module names: CLASH_DATA, SEPARATORS
+- `parse_identifiers(text: str) -> set[str]` — Return the identifiers in ``text``, which Riot's list separates by lines, spaces, commas or semicolons.
+
+### `@dataclass class DeletionReport`
+What acting on a list of identifiers did; it names no identifier.
+
+- fields: given: int, accounts: int, members: int, unknown: int
+
+### `class RiotDeletions(LoggerMixin)`
+Purges the accounts Riot's deletion requests name, and what the bot collected for their members.
+
+- `purge(identifiers: Collection[str], now: datetime) -> DeletionReport` — Purge every linked account whose PUUID is in ``identifiers``, and the data collected for it; return the counts.
+
 ## `winter_dragon.cogs.clash.schedule` — `src/winter_dragon/cogs/clash/schedule.py`
 The Clash schedule: the Clash days Riot lists, and what a guild posts and makes for them.
 

@@ -450,6 +450,13 @@ Rendering the dashboard's templates, as a whole page or as the fragment an htmx 
 - `see_other(url: str) -> RedirectResponse` — Redirect a submitted form to the page ``url``, which the browser then loads with a GET.
 - `database(request: Request) -> Engine` — Return the database the app was created on; a FastAPI dependency.
 
+## `winter_dragon.web.riot_deletions` — `src/winter_dragon/web/riot_deletions.py`
+The owners' page for Riot's deletion requests: paste the list of account identifiers Riot sent, and the bot purges them.
+
+- module names: router, PATH
+- `@router.get riot_deletions_page(request: Request, _: BotOwner) -> Response` — Show the form that takes the list of identifiers.
+- `@router.post purge_riot_identifiers(request: Request, _: BotOwner, bind: Database, identifiers: str='') -> Response` — Purge the linked accounts the list names, and show how many matched; the page repeats no identifier.
+
 ## `winter_dragon.web.settings` — `src/winter_dragon/web/settings.py`
 The dashboard's config scope, in ``dashboard.ini``; only the web process defines it, so the bot never asks for it.
 
