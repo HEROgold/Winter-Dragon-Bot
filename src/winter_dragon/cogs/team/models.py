@@ -27,6 +27,12 @@ class TeamOrigin(StrEnum):
     VOICE_SPLIT = "voice split"
     TEXT_SPLIT = "text split"
     SOLO_TOURNAMENT = "solo tournament"
+    CLASH_POOL = "clash pool"
+    """Drawn from a Clash day's pool."""
+    CLIENT_FIRST = "client first"
+    """Registered in the League client before it was entered through the bot."""
+    CLASH_OPPONENT = "clash opponent"
+    """A Riot Clash team the guild met, kept by name and tier only; it has no members."""
 
 
 class Team(LifecycleModel, table=True):

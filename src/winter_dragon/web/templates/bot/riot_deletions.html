@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% set active = "bot" %}
+
+{% block title %}Riot deletion requests · {% endblock %}
+
+{% block main %}
+<main class="page" id="main">
+  <h1 class="page-title">Riot deletion requests</h1>
+  <p class="page-lead">Riot forwards its users' deletion requests as lists of account identifiers. Paste a list here to purge every linked account with one of those identifiers, and the pair results and rank collected for its member. The bot logs how many matched, never the identifiers.</p>
+
+  {% if report %}
+    <p class="notice" role="status">
+      Purged {{ report.accounts }} linked account{{ "" if report.accounts == 1 else "s" }} of {{ report.members }} member{{ "" if report.members == 1 else "s" }}.
+      {{ report.unknown }} of {{ report.given }} identifier{{ "" if report.given == 1 else "s" }} matched no linked account.
+    </p>
+  {% endif %}
+
+  <form class="panel add-form" method="post" action="/bot/riot-deletions">
+    <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+    <label for="identifiers">Identifiers, one per line or separated by commas</label>
+    <textarea id="identifiers" name="identifiers" rows="8" required autocomplete="off" spellcheck="false"></textarea>
+    <button class="button button-danger" type="submit">Purge</button>
+  </form>
+</main>
+{% endblock %}

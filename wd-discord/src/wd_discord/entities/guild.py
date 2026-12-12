@@ -13,6 +13,7 @@ lazy from wd_discord.entities.invite import Invite
 lazy from wd_discord.entities.member import Member, PartialMember
 lazy from wd_discord.entities.presence import Presence
 lazy from wd_discord.entities.role import PartialRole, Role
+lazy from wd_discord.entities.scheduled_event import PartialScheduledEvent, ScheduledEvent
 lazy from wd_discord.entities.voice import VoiceState
 lazy from wd_discord.limits import MAX_MEMBERS_PER_PAGE
 lazy from wd_discord.permission_solver import PermissionSolver
@@ -24,8 +25,6 @@ lazy from wd_discord.resources.guild import Role as RoleModel
 lazy from wd_discord.resources.guild import Sticker as StickerModel
 lazy from wd_discord.resources.guild import WelcomeScreen as WelcomeScreenModel
 lazy from wd_discord.resources.guild import WelcomeScreenChannel as WelcomeScreenChannelModel
-lazy from wd_discord.resources.invite import Invite as InviteModel
-lazy from wd_discord.resources.voice import VoiceState as VoiceStateModel
 lazy from wd_discord.snowflake import Snowflake
 
 
@@ -48,6 +47,7 @@ if TYPE_CHECKING:
     from wd_discord.resources.guild import (
         DefaultMessageNotificationLevel,
         ExplicitContentFilterLevel,
+        GuildScheduledEventParams,
         IncidentsData,
         MFALevel,
         NSFWLevel,
@@ -238,7 +238,7 @@ class BaseGuild(ClientBound):
     ) -> Channel | NetworkError:
         """POST /guilds/{guild_id}/channels - create a channel or category; needs MANAGE_CHANNELS."""
         result = await self.client.post(t"/guilds/{self.id}/channels", json=params.to_json(), headers=reason_headers(reason))
-        return self._entity(result, ChannelModel, Channel)
+        return self._entity(result, Channel)
 
     def member(self, user_id: SnowflakeLike) -> PartialMember:
         """Return a handle on the member ``user_id`` of this guild, without fetching them."""
@@ -303,6 +303,32 @@ class BaseGuild(ClientBound):
             t"/guilds/{self.id}/roles", RoleModel, StateCache.store_roles, Role, self.id, reuse_response=reuse_response
         )
 
+    def scheduled_event(self, event_id: SnowflakeLike) -> PartialScheduledEvent:
+        """Return a handle on the scheduled event ``event_id`` of this guild, without fetching it."""
+        return PartialScheduledEvent(self.client, Snowflake.coerce(event_id), self.id)
+
+    async def fetch_scheduled_events(
+        self,
+        *,
+        with_user_count: bool = False,
+        reuse_response: bool = False,
+    ) -> Generator[ScheduledEvent] | NetworkError:
+        """GET /guilds/{guild_id}/scheduled-events - every scheduled event; ``with_user_count`` counts who is interested."""
+        params = {"with_user_count": "true"} if with_user_count else {}
+        result = await self.client.get(t"/guilds/{self.id}/scheduled-events", params=params, reuse_response=reuse_response)
+        return self._entities(result, ScheduledEvent)
+
+    async def create_scheduled_event(
+        self,
+        params: GuildScheduledEventParams,
+        *,
+        reason: Reason = None,
+    ) -> ScheduledEvent | NetworkError:
+        """POST /guilds/{guild_id}/scheduled-events - create a scheduled event; needs CREATE_EVENTS."""
+        route = t"/guilds/{self.id}/scheduled-events"
+        result = await self.client.post(route, json=params.to_json(), headers=reason_headers(reason))
+        return self._entity(result, ScheduledEvent)
+
     async def fetch_emojis(self, *, reuse_response: bool = False) -> Generator[Emoji] | NetworkError:
         """GET /guilds/{guild_id}/emojis - the guild's custom emojis.
 
@@ -317,8 +343,8 @@ class BaseGuild(ClientBound):
 
         Doesn't write to the client's gateway :class:`~wd_discord.cache.StateCache`.
         """
-        parsed = parse(await self.client.get(t"/guilds/{self.id}/emojis/{emoji_id}", reuse_response=reuse_response), EmojiModel)
-        return parsed if is_network_error(parsed) else Emoji(self.client, parsed, self.id)
+        route = t"/guilds/{self.id}/emojis/{emoji_id}"
+        return self._entity(await self.client.get(route, reuse_response=reuse_response), Emoji, self.id)
 
     async def fetch_stickers(self, *, reuse_response: bool = False) -> Generator[Sticker] | NetworkError:
         """GET /guilds/{guild_id}/stickers - the guild's own stickers.
@@ -334,9 +360,7 @@ class BaseGuild(ClientBound):
 
         Doesn't write to the client's gateway :class:`~wd_discord.cache.StateCache`.
         """
-        return self._entities(
-            await self.client.get(t"/guilds/{self.id}/invites", reuse_response=reuse_response), InviteModel, Invite
-        )
+        return self._entities(await self.client.get(t"/guilds/{self.id}/invites", reuse_response=reuse_response), Invite)
 
     async def fetch_voice_state(
         self,
@@ -351,17 +375,15 @@ class BaseGuild(ClientBound):
         Doesn't write to the client's gateway :class:`~wd_discord.cache.StateCache`.
         """
         route = t"/guilds/{self.id}/voice-states/@me" if member is None else t"/guilds/{self.id}/voice-states/{member.id}"
-        return self._entity(await self.client.get(route, reuse_response=reuse_response), VoiceStateModel, VoiceState)
+        return self._entity(await self.client.get(route, reuse_response=reuse_response), VoiceState)
 
     async def fetch_welcome_screen(self, *, reuse_response: bool = False) -> WelcomeScreen | NetworkError:
         """GET /guilds/{guild_id}/welcome-screen; needs MANAGE_GUILD unless the screen is enabled.
 
         Doesn't write to the client's gateway :class:`~wd_discord.cache.StateCache`.
         """
-        parsed = parse(
-            await self.client.get(t"/guilds/{self.id}/welcome-screen", reuse_response=reuse_response), WelcomeScreenModel
-        )
-        return parsed if is_network_error(parsed) else WelcomeScreen(self.client, parsed, self.id)
+        route = t"/guilds/{self.id}/welcome-screen"
+        return self._entity(await self.client.get(route, reuse_response=reuse_response), WelcomeScreen, self.id)
 
     async def leave(self) -> NetworkError | None:
         """DELETE /users/@me/guilds/{guild_id} - remove the bot from the guild; fails for a guild it owns."""
@@ -369,8 +391,7 @@ class BaseGuild(ClientBound):
 
     def _members(self, result: RequestResult) -> Generator[Member] | NetworkError:
         """Return the failure in ``result``, or each member in its JSON array as a :class:`Member` of this guild."""
-        parsed = parse_all(result, GuildMember)
-        return parsed if is_network_error(parsed) else (Member(self.client, model, self.id) for model in parsed)
+        return self._entities(result, Member, self.id)
 
 
 class Guild(Entity[GuildModel], BaseGuild):

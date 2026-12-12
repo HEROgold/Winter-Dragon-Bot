@@ -135,6 +135,524 @@ Moderation helpers for channels: removing a category with its channels, and lock
 - `@Cog.command async lock(interaction: GuildCommandInteraction, target: User | Role) -> None` — Deny ``target`` SEND_MESSAGES in the channel the command was used in.
 - `@Cog.command async unlock(interaction: GuildCommandInteraction, target: User | Role) -> None` — Stop denying ``target`` SEND_MESSAGES in the channel the command was used in.
 
+## `winter_dragon.cogs.clash.announce` — `src/winter_dragon/cogs/clash/announce.py`
+Posts a guild's Clashes and makes their Discord events, edits them as days change, and takes them back.
+
+- module names: REASON
+
+### `class Announcer(LoggerMixin)`
+Announces Clashes in guilds: one post per Clash in the guild's Clash channel, and one Discord event per day.
+
+- `async announce(guild_id: Snowflake, platforms: Collection[Platform], now: datetime) -> None` — Post each Clash the guild's platforms have and make an event for each of its days, as of ``now``.
+- `async retract(guild_id: Snowflake, clash: Clash) -> None` — Delete the guild's post of ``clash`` and the events of its days, and forget them.
+
+## `winter_dragon.cogs.clash.board` — `src/winter_dragon/cogs/clash/board.py`
+The registration board: one message per Clash listing each day's teams, who confirmed, and the buttons to answer.
+
+- `review_panel(clash: Clash, shown: DayListing, settings: GuildClashSettings, controls: ReviewControls, names: Mapping[int, str], movable: Sequence[int], *, first: int | None=None) -> Container` — Return the organiser's panel: the proposal, a menu to move members, and a button to approve it.
+- `registration_board(clash: Clash, days: Sequence[DayListing], settings: GuildClashSettings, controls: BoardControls, now: datetime, *, show_region: bool, answers: bool=True) -> Container` — Return the board of ``clash``: each day with its teams and members, and buttons while the day is still to come.
+- `reminder_card(clash: Clash, day: ClashDay, settings: GuildClashSettings, ready: Sequence[str], short: Sequence[str]) -> Container` — Return the reminder posted before lock-in opens: who leads the teams that are ready, and the ones that are short.
+
+### `@dataclass class BoardControls`
+The handlers behind the board's buttons; each carries the Clash day's ID.
+
+- fields: enter: ComponentHandler, pool: ComponentHandler, confirm: ComponentHandler, decline: ComponentHandler, leave:
+  ComponentHandler, take: ComponentHandler, review: ComponentHandler
+
+### `@dataclass class ReviewControls`
+The handlers behind an organiser's approval panel.
+
+- fields: first: ComponentHandler, second: ComponentHandler, approve: ComponentHandler
+
+### `@dataclass class DayListing`
+One Clash day of the board: its entries, and the Riot ID each confirmed member plays on.
+
+- fields: day: ClashDay, listed: Sequence[Listed], riot_ids: Mapping[int, str], pool: Sequence[int], drawn: bool,
+  awaiting: bool, results: Sequence[str]
+
+## `winter_dragon.cogs.clash.brackets` — `src/winter_dragon/cogs/clash/brackets.py`
+Riot's Clash brackets, rebuilt as tournaments from the games the guild's players played.
+
+- module names: QUEUES, DAY_LENGTH, READ_FOR
+- `group_games(games: Iterable[SeenGame]) -> list[BracketGames]` — Group ``games`` into brackets: games that share a team and are both main or both consolation games.
+- `async collect_games(riot: RiotApi, day: ClashDay, accounts: Iterable[LinkedAccount], budget: Budget) -> list[SeenGame]` — Read the Clash games of ``accounts`` on ``day`` and look up both Riot teams of each; return the games found.
+- `window_of(day: ClashDay) -> tuple[datetime, datetime]` — Return when the bot reads the games of ``day``: from its start to a day after it is over.
+- `is_over(day: ClashDay, now: datetime) -> bool` — Whether ``day`` has run its course at ``now``.
+- `is_followed(session: Session, registration: ClashRegistration, day: ClashDay, now: datetime) -> bool` — Whether the bot still reads the games of ``day``: it started, and its brackets aren't finished yet.
+- `players_of(session: Session, registration: ClashRegistration, day: ClashDay) -> set[int]` — Return the members the games of ``day`` are read from: confirmed players of its entries and of its brackets.
+- `has_bracket(session: Session, registration: ClashRegistration, day: ClashDay) -> bool` — Whether a Riot bracket of ``day`` was built for ``registration``.
+- `sync_brackets(session: Session, registration: ClashRegistration, clash: Clash, day: ClashDay, found: Sequence[BracketGames], accounts: Mapping[str, LinkedAccount], organiser_id: int) -> bool` — Make a tournament of each bracket in ``found``, or bring the one made before up to date; return whether anything changed.
+- `finish_over(session: Session, registration: ClashRegistration, day: ClashDay) -> bool` — Mark the tournaments of ``day`` finished; return whether any changed.
+- `results_of(session: Session, registration: ClashRegistration, day: ClashDay) -> list[str]` — Return each guild team's run on ``day``, game by game, for the results on the board.
+
+### `class ClashBracket(LifecycleModel, table=True)`
+A tournament the bot built from one Riot bracket of a Clash day.
+
+- fields: ownership: ClassVar[Ownership], natural_key: ClassVar[tuple[str, ...]], tournament_id: int, day_id: int,
+  registration_id: int, consolation: bool
+
+### `class ClashTeam(LifecycleModel, table=True)`
+What the bot knows of a Riot Clash team in one bracket: its Riot ID and tier. The PUUIDs of its players aren't kept.
+
+- fields: ownership: ClassVar[Ownership], natural_key: ClassVar[tuple[str, ...]], bracket_id: int, team_id: int,
+  riot_team_id: str, tier: int
+
+### `@dataclass class SeenTeam`
+A Riot Clash team that played a game, as clash-v1 names it, and the PUUIDs of its players in that game.
+
+- fields: riot_id: str, name: str, tier: int, played: frozenset[str]
+
+### `@dataclass class SeenGame`
+One Clash game between two Riot teams.
+
+- fields: match_id: str, at: datetime, first: SeenTeam, second: SeenTeam, winner: str
+- `@property loser -> str` — The Riot ID of the team that lost.
+
+### `@dataclass class BracketGames`
+The games of one bracket, in the order they were played.
+
+- fields: consolation: bool, games: Sequence[SeenGame]
+- `@property team_ids -> set[str]` — The Riot IDs of the teams in the bracket.
+
+### `@dataclass class Budget`
+How many more accounts and teams one round may ask Riot about.
+
+- fields: left: int
+- `spend() -> bool` — Use one lookup; return whether any was left.
+
+## `winter_dragon.cogs.clash.cards` — `src/winter_dragon/cogs/clash/cards.py`
+The messages Clash shows: the setup panel and the pickers its Change buttons open.
+
+- `when(moment: datetime, settings: GuildClashSettings) -> str` — Return ``moment`` as the guild shows times: a Discord timestamp, or plain UTC text when it turned timestamps off.
+- `next_clash_line(day: ClashDay | None, settings: GuildClashSettings) -> str` — Return the line telling which Clash day the bot found next, or that it found none.
+- `setup_panel(settings: GuildClashSettings, controls: SetupControls, next_day: ClashDay | None=None) -> Container` — Return the setup panel: each setting with its value and a button to change it, and the next Clash found.
+- `picker(setting: Setting, settings: GuildClashSettings, controls: SetupControls) -> Container` — Return the card that asks for ``setting``'s new value with a menu, and a Back button.
+- `day_name(clash: Clash, day: ClashDay, settings: GuildClashSettings) -> str` — Return the name the guild's naming pattern gives ``day`` of ``clash``.
+- `event_name(name: str, *, cancelled: bool) -> str` — Return ``name`` as a Discord event is called, cut to Discord's limit; a cancelled day's starts with its mark.
+- `clash_post(clash: Clash, settings: GuildClashSettings, *, show_region: bool) -> Container` — Return the message announcing ``clash``: its name, banner, and each day with its lock-in and start.
+- `schedule_card(entries: Sequence[ScheduleEntry], settings: GuildClashSettings, skip: ComponentHandler, *, organiser: bool) -> Container` — Return the list of the season's Clashes: done ones, the one on now, and the ones to come.
+
+### `class Setting(StrEnum)`
+One setting of the setup panel; it's part of its Change button's custom ID.
+
+- attributes: SCHEDULE, REGISTRATION, TRACKING, CHANNEL, ORGANISER, PING, PLACEMENT, RULES, DEADLINE, TIMESTAMPS, FORMAT
+- `@property toggled_column -> str | None` — The settings flag a Change button flips; ``None`` when the button asks for a value first.
+
+### `@dataclass class SetupControls`
+The handlers behind the setup panel's buttons and menus.
+
+- fields: change: ComponentHandler, pick: ComponentHandler, back: ComponentHandler
+
+### `@dataclass class ScheduleEntry`
+One Clash of the schedule list, with where it is and whether the guild skips it.
+
+- fields: clash: Clash, state: ClashState, skipped: bool
+
+## `winter_dragon.cogs.clash.cog` — `src/winter_dragon/cogs/clash/cog.py`
+The /clash command group: linking Riot accounts, and the settings panel a guild's Clash is run from.
+
+- module names: LINK_MESSAGE, PICKED_COLUMNS, FORM_SETTINGS, HOURS_INPUT, PATTERN_INPUT, BANNER_INPUT
+- `is_organiser(interaction: AnyInteraction, settings: GuildClashSettings) -> bool` — Whether the member behind ``interaction`` organises Clash: they may manage the server, or hold the organiser role.
+
+### `class Clash(GroupCog, name='clash', description='League of Legends Clash')`
+Cog for League of Legends Clash.
+
+- `@property controls -> SetupControls` — The handlers behind the setup panel's buttons and menus.
+- `@Cog.command async link(interaction: CommandInteraction) -> None` — Reply with a button that opens the dashboard's Riot accounts page.
+- `@Cog.command async setup(interaction: GuildCommandInteraction) -> None` — Show the guild's Clash settings, each with a button to change it.
+- `@Cog.command async schedule(interaction: GuildCommandInteraction) -> None` — Show the season's Clashes, each done, on now or to come; an organiser can skip one that is to come.
+- `@Cog.component async skip_button(interaction: ComponentInteraction, day_id: str) -> None` — Skip the Clash the button names, or take its skip back; only organisers may, and only before it begins.
+- `@Cog.component async change_button(interaction: ComponentInteraction, setting: str) -> None` — Flip a toggle, or open the menu or form that changes the setting the clicked button names.
+- `@Cog.component async pick_menu(interaction: ComponentInteraction, setting: str) -> None` — Store the channel, role or strategy chosen from a picker, and show the panel again.
+- `@Cog.component async back_button(interaction: ComponentInteraction) -> None` — Show the panel again, leaving the picker.
+- `@Cog.modal async form_submit(interaction: ModalSubmitInteraction, setting: str) -> None` — Store the deadline, or the naming pattern and banner, a form was submitted with, and show the panel again.
+
+## `winter_dragon.cogs.clash.pairs` — `src/winter_dragon/cogs/clash/pairs.py`
+Pair results: how often two linked members won games they played in one team, kept per queue and nothing else.
+
+- module names: FLEX_QUEUE, SOLO_DUO_QUEUE, CLASH_QUEUES, TIERS, DIVISIONS, SOLO_DUO_LEAGUE, STEPS_PER_TIER
+- `queue_ids(queue: PairQueue) -> tuple[int, ...]` — Return the Riot queue IDs ``queue`` stands for; none for Ranked 5s while no ID is configured.
+- `rank_step(tier: str, division: str) -> int | None` — Return the ladder step of ``tier`` and ``division``, only to tell how far two ranks are apart.
+- `type PairKey = tuple[int, int, PairQueue]`
+- `type Tally = tuple[int, int]`
+- `opted_out(session: Session) -> set[int]` — Return the members who turned collection off.
+- `opt_out(session: Session, user_id: int) -> None` — Turn collection off for ``user_id``; their earlier results stay until they delete them.
+- `opt_in(session: Session, user_id: int) -> None` — Turn collection back on for ``user_id``.
+- `async collect_pairs(riot: RiotApi, accounts: Sequence[LinkedAccount], budget: Budget, skipped: Collection[int], reading: Collection[int] | None=None) -> dict[PairKey, Tally]` — Read the latest games of ``accounts`` in each queue's turn and count the pairs; members in ``skipped`` are left out.
+- `store_pairs(session: Session, totals: Mapping[PairKey, Tally]) -> bool` — Replace the stored totals of the pairs in ``totals`` with them; return whether anything changed.
+- `async collect_ranks(riot: RiotApi, accounts: Sequence[LinkedAccount], budget: Budget, reading: Collection[int]) -> dict[int, tuple[str, str]]` — Read the ranked solo/duo tier and division of the members in ``reading``; return the best of each, by member.
+- `store_ranks(session: Session, ranks: Mapping[int, tuple[str, str]]) -> bool` — Replace the stored ranks of the members in ``ranks``; return whether anything changed.
+- `ranks_of(session: Session, users: Collection[int]) -> dict[int, int]` — Return the ladder step of each of ``users`` Riot lists a rank for.
+- `pair_totals(session: Session, users: Collection[int]) -> dict[tuple[int, int], Tally]` — Return the games and wins of each pair among ``users``, over all queues, by the smaller ID first.
+- `results_with(session: Session, user_id: int, others: Iterable[int]) -> dict[int, Tally]` — Return the games and wins ``user_id`` has with each of ``others``, over all queues; pairs without games are left out.
+
+### `class PairQueue(StrEnum)`
+The queues pair results are kept for, in the order they are collected.
+
+- attributes: CLASH, RANKED_5S, FLEX, SOLO_DUO
+
+### `class PairSettings`
+Settings for collecting pair results, in the ``cogs.ini`` section.
+
+- attributes: check_hours, max_lookups, games_per_queue, members_per_round, ranked_5s_queue
+
+### `class PairResult(LifecycleModel, table=True)`
+Games two members won or lost together in one queue. ``user_a`` is the smaller ID of the two.
+
+- fields: ownership: ClassVar[Ownership], anonymised: ClassVar[tuple[str, ...]], user_a: int, user_b: int, queue:
+  PairQueue, games: int, wins: int
+
+### `class CollectionOptOut(LifecycleModel, table=True)`
+A member who turned pair collection off. Deleting the row turns it back on.
+
+- fields: ownership: ClassVar[Ownership], natural_key: ClassVar[tuple[str, ...]], user_id: int
+
+### `class OfficialRank(LifecycleModel, table=True)`
+The tier and division Riot lists a member at in ranked, as league-v4 names them. It is not a rating the bot computes.
+
+- fields: ownership: ClassVar[Ownership], natural_key: ClassVar[tuple[str, ...]], user_id: int, tier: str, division: str
+
+### `class DeleteEmptiedPairs(MemberHiddenHook)`
+A pair result whose other member already deleted it is deleted with this member's side, not kept anonymously.
+
+- attributes: tables
+- `@classmethod on_member_hidden(session: Session, member_id: Snowflake) -> None` — Delete the pair results the member ``member_id`` shares with someone who deleted theirs.
+- `@classmethod on_rows_hidden(session: Session, member_id: Snowflake, model: type[LifecycleModel], ids: Collection[int]) -> set[int]` — Delete the chosen pair results whose other side is gone; the rest are anonymised as usual.
+
+## `winter_dragon.cogs.clash.pairs_cog` — `src/winter_dragon/cogs/clash/pairs_cog.py`
+Collects the pair results of linked members from the games Riot lists, a few accounts at a time.
+
+### `class ClashPlayerData(Cog)`
+Keeps the pair results of every linked member who didn't opt out.
+
+- fields: cursor: int
+- `riot() -> RiotApi` — Return the client the bot asks Riot with; tests replace it with a fake.
+- `@Cog.periodic async check_pairs() -> None` — Collect one round of pair results.
+- `async check() -> None` — Run one round.
+
+## `winter_dragon.cogs.clash.placement` — `src/winter_dragon/cogs/clash/placement.py`
+Placing by hand: an organiser reviews, swaps and approves the bot's proposal, or captains pick from the pool.
+
+- `movable(session: Session, registration: ClashRegistration, day: ClashDay) -> list[int]` — Return the members an organiser may move: those proposed into a team, then those on the bench.
+- `swap(session: Session, registration: ClashRegistration, day: ClashDay, first: int, second: int) -> None` — Swap the places of members ``first`` and ``second`` in the proposal.
+- `approve(session: Session, registration: ClashRegistration, day: ClashDay) -> None` — Confirm every member proposed for ``day``, and mark the proposal approved.
+- `awaiting_approval(session: Session, registration: ClashRegistration, day: ClashDay) -> bool` — Whether ``day`` has a proposal that no organiser approved yet.
+- `open_entry_of(session: Session, registration: ClashRegistration, day: ClashDay, captain_id: int) -> Listed` — Return the entry on ``day`` led by ``captain_id`` that has an open spot.
+- `take(session: Session, registration: ClashRegistration, day: ClashDay, captain_id: int, user_id: int, settings: GuildClashSettings, now: datetime) -> None` — Have the captain ``captain_id`` pick ``user_id`` from the pool into an open spot of their team.
+- `waiting(session: Session, registration: ClashRegistration, day: ClashDay) -> list[ClashPoolMember]` — Return the pool members of ``day`` that no team took, in the order they joined.
+
+### `@dataclass class Position`
+Where a member stands in a proposal: in an entry, or on the bench when ``entry`` is ``None``.
+
+- fields: entry: ClashEntry | None, account_id: int | None
+
+## `winter_dragon.cogs.clash.pool` — `src/winter_dragon/cogs/clash/pool.py`
+The clash pool: members without a team join a Clash day alone, and the draw places them into teams.
+
+- `pool_of(session: Session, registration: ClashRegistration, day: ClashDay) -> list[ClashPoolMember]` — Return the members in the pool of ``day``, in the order they joined.
+- `pool_member(session: Session, registration: ClashRegistration, day: ClashDay, user_id: int) -> ClashPoolMember | None` — Return the pool place of ``user_id`` on ``day``, if they have one.
+- `is_drawn(session: Session, registration: ClashRegistration, day: ClashDay) -> bool` — Whether the pool of ``day`` was drawn already.
+- `is_in_team(session: Session, registration: ClashRegistration, day: ClashDay, user_id: int) -> bool` — Whether an entry of ``registration`` on ``day`` lists ``user_id``.
+- `join_pool(session: Session, registration: ClashRegistration, day: ClashDay, user_id: int, account_id: int, settings: GuildClashSettings, now: datetime) -> None` — Put ``user_id`` in the pool of ``day``, playing on ``account_id``.
+- `leave_pool(session: Session, member: ClashPoolMember) -> None` — Take ``member`` out of the pool.
+- `bench_count(session: Session, user_id: int, before: datetime) -> int` — Return how many Clash weeks before ``before`` the member sat on the bench since they last played.
+- `placed_user_ids(session: Session, registration: ClashRegistration, day: ClashDay) -> set[int]` — Return the members listed in a team of ``registration`` on ``day`` that didn't decline.
+- `draw(session: Session, registration: ClashRegistration, day: ClashDay, settings: GuildClashSettings, *, propose: bool=False) -> None` — Place the pool of ``day`` and mark the day drawn; the caller commits.
+- `draw_due(session: Session, registration: ClashRegistration, days: Sequence[ClashDay], settings: GuildClashSettings, now: datetime) -> bool` — Draw every day of ``registration`` that is due and isn't drawn yet; return whether any was.
+
+### `class ClashPoolMember(LifecycleModel, table=True)`
+A member waiting in the pool of one Clash day, with the linked account they play on.
+
+- fields: ownership: ClassVar[Ownership], natural_key: ClassVar[tuple[str, ...]], registration_id: int, day_id: int,
+  user_id: int, account_id: int | None
+
+### `class ClashDraw(LifecycleModel, table=True)`
+Marks a Clash day of a registration as drawn: its pool was placed, and what is left is the bench.
+
+- fields: ownership: ClassVar[Ownership], natural_key: ClassVar[tuple[str, ...]], registration_id: int, day_id: int,
+  approved: bool
+
+### `@dataclass class Candidate`
+A member the draw places, and the account they play on.
+
+- fields: user_id: int, account_id: int | None
+
+## `winter_dragon.cogs.clash.registrar` — `src/winter_dragon/cogs/clash/registrar.py`
+Posts a guild's registration boards, edits them as entries change, and applies the confirmation deadline.
+
+### `class Registrar(LoggerMixin)`
+Keeps a guild's registration boards: one message per Clash, posted once and edited when what it shows changes.
+
+- `async run(guild_id: Snowflake, platforms: Collection[Platform], now: datetime) -> None` — Post a board for each Clash of the guild's platforms that has none, apply deadlines, and edit changed boards.
+- `day_listing(session: Session, registration: ClashRegistration | None, day: ClashDay) -> DayListing` — Return what the board shows for ``day``: its entries, pool or bench, and who plays on which account.
+- `async refresh(guild_id: Snowflake, clash: Clash, now: datetime, *, show_region: bool | None=None) -> None` — Edit the guild's board of ``clash`` when what it shows changed; a Clash without a board is left alone.
+
+## `winter_dragon.cogs.clash.registration` — `src/winter_dragon/cogs/clash/registration.py`
+Clash registration: the teams a guild enters into each Clash day, and which of their members play.
+
+- module names: TEAM_SIZE
+- `registration_of(session: Session, guild_id: Snowflake, clash: Clash) -> ClashRegistration | None` — Return the guild's registration for ``clash``, if it has one.
+- `deadline_of(day: ClashDay, settings: GuildClashSettings) -> datetime` — Return when members must have answered for ``day``: the set hours before lock-in opens, else when it opens.
+- `players_of(session: Session, entry: ClashEntry) -> list[ClashEntryPlayer]` — Return the members listed in ``entry``, in the order they were listed.
+- `listed_on(session: Session, registration: ClashRegistration, day: ClashDay) -> list[Listed]` — Return the entries of ``registration`` on ``day``, oldest first, each with its team and listed members.
+- `listing_of(session: Session, registration: ClashRegistration, day: ClashDay, user_id: Snowflake) -> tuple[Listed, ClashEntryPlayer]` — Return the entry of ``registration`` on ``day`` that lists ``user_id``, and their place in it.
+- `accounts_in(session: Session, user_id: Snowflake, platform: Platform) -> list[LinkedAccount]` — Return the accounts ``user_id`` linked that play on ``platform``.
+- `captained_teams(session: Session, captain_id: Snowflake) -> list[Team]` — Return the lasting teams ``captain_id`` leads, by name.
+- `require_answerable(day: ClashDay, settings: GuildClashSettings, now: datetime) -> None` — Refuse once the deadline for ``day`` has passed, or the day is called off.
+- `enter(session: Session, registration: ClashRegistration, day: ClashDay, team: Team, captain_id: Snowflake, settings: GuildClashSettings, now: datetime) -> ClashEntry` — Enter the lasting ``team`` into ``day`` and list each of its members as unanswered; return the entry.
+- `confirm(session: Session, player: ClashEntryPlayer, day: ClashDay, account: LinkedAccount, settings: GuildClashSettings, now: datetime) -> None` — Confirm ``player`` for ``day`` playing on ``account``.
+- `decline(session: Session, player: ClashEntryPlayer) -> None` — Mark ``player`` as not playing that day; their spot is open, and the board shows it.
+- `leave(session: Session, listed: Listed, player: ClashEntryPlayer) -> None` — Take ``player`` out of the entry, which opens their spot; an entry left without members is removed too.
+- `apply_deadline(session: Session, registration: ClashRegistration, days: Sequence[ClashDay], settings: GuildClashSettings, now: datetime) -> bool` — Decline every member who hasn't answered a day of ``registration`` past its deadline; return whether any did.
+- `riot_ids_of(session: Session, players: Sequence[HasAccount]) -> dict[int, str]` — Return the Riot ID each of ``players`` plays on, by user ID; a player without an account has none.
+
+### `class Confirmation(StrEnum)`
+What a listed member answered for one Clash day.
+
+- attributes: PENDING, PROPOSED, CONFIRMED, DECLINED
+
+### `class ClashRegistration(LifecycleModel, table=True)`
+A guild's registration for one Clash: the board it posted, edited as entries change.
+
+- fields: ownership: ClassVar[Ownership], natural_key: ClassVar[tuple[str, ...]], guild_id: int, first_day_id: int,
+  channel_id: int, message_id: int, signature: str
+
+### `class ClashEntry(LifecycleModel, table=True)`
+A lasting team entered into one Clash day of a registration.
+
+- fields: ownership: ClassVar[Ownership], natural_key: ClassVar[tuple[str, ...]], registration_id: int, day_id: int,
+  team_id: int
+
+### `class ClashEntryPlayer(LifecycleModel, table=True)`
+A member listed in an entry, with their answer and the linked account they play on.
+
+- fields: ownership: ClassVar[Ownership], natural_key: ClassVar[tuple[str, ...]], entry_id: int, user_id: int,
+  confirmation: Confirmation, account_id: int | None, in_client: bool
+
+### `@dataclass class Listed`
+An entry with its team and the members listed in it, for the board and for answering.
+
+- fields: entry: ClashEntry, team: Team, players: Sequence[ClashEntryPlayer]
+- `@property open_spots -> int` — How many of the team's five places nobody has taken: those with no member, or a member who declined.
+
+### `class HasAccount(Protocol)`
+A member's place in an entry or the pool, with the linked account they play on.
+
+- fields: user_id: int, account_id: int | None
+
+## `winter_dragon.cogs.clash.registration_cog` — `src/winter_dragon/cogs/clash/registration_cog.py`
+The registration board's cog: posts boards, applies the deadline, and answers the board's buttons.
+
+- exports: ClashRegistrations, Confirmation
+- module names: CHECK_MINUTES, MAX_MENU_OPTIONS
+
+### `class ClashRegistrations(Cog)`
+The registration boards of the guilds that turned registration on.
+
+- `@classmethod board_controls() -> BoardControls` — Return the handlers behind the board's buttons.
+- `@property controls -> BoardControls` — The handlers behind the board's buttons.
+- `@property review_controls -> ReviewControls` — The handlers behind an organiser's approval panel.
+- `@property registrar -> Registrar` — What posts and edits the boards.
+- `@Cog.periodic async check_boards() -> None` — Post and update the boards of every guild that turned registration on.
+- `async check(now: datetime) -> None` — Run one check as of ``now``.
+- `@Cog.component async enter_button(interaction: ComponentInteraction, day_id: str) -> None` — Offer a captain their lasting teams to enter into the day.
+- `@Cog.component async enter_pick(interaction: ComponentInteraction, day_id: str) -> None` — Enter the picked team into the day, listing its members for an answer.
+- `@Cog.component async confirm_button(interaction: ComponentInteraction, day_id: str) -> None` — Confirm the member for the day, asking which account they play on when they linked several in its region.
+- `@Cog.component async account_pick(interaction: ComponentInteraction, day_id: str) -> None` — Confirm the member for the day with the account they picked.
+- `@Cog.component async pool_button(interaction: ComponentInteraction, day_id: str) -> None` — Put a member without a team in the day's pool, asking which account they play on when they linked several.
+- `@Cog.component async pool_pick(interaction: ComponentInteraction, day_id: str) -> None` — Put the member in the day's pool with the account they picked.
+- `@Cog.component async decline_button(interaction: ComponentInteraction, day_id: str) -> None` — Mark the member as not playing the day; the board shows it without pinging anyone.
+- `@Cog.component async leave_button(interaction: ComponentInteraction, day_id: str) -> None` — Take the member out of their team's entry or the pool for the day, which opens their spot.
+- `@Cog.component async review_button(interaction: ComponentInteraction, day_id: str) -> None` — Show an organiser the proposed placement for the day, with the controls to change and approve it.
+- `@Cog.component async swap_first(interaction: ComponentInteraction, day_id: str) -> None` — Take the first member of a swap, and ask who to swap them with.
+- `@Cog.component async swap_second(interaction: ComponentInteraction, day_id: str, first: str) -> None` — Swap the two picked members' places in the proposal, and show the panel again.
+- `@Cog.component async approve_button(interaction: ComponentInteraction, day_id: str) -> None` — Approve the proposed placement: everyone proposed is confirmed.
+- `@Cog.component async take_button(interaction: ComponentInteraction, day_id: str) -> None` — Offer a captain with an open spot the members waiting in the pool.
+- `@Cog.component async take_pick(interaction: ComponentInteraction, day_id: str) -> None` — Place the picked pool member in the captain's open spot.
+
+## `winter_dragon.cogs.clash.riot_deletions` — `src/winter_dragon/cogs/clash/riot_deletions.py`
+Riot forwards its users' deletion requests as lists of account identifiers; this purges what the bot holds for them.
+
+- module names: CLASH_DATA, SEPARATORS
+- `parse_identifiers(text: str) -> set[str]` — Return the identifiers in ``text``, which Riot's list separates by lines, spaces, commas or semicolons.
+
+### `@dataclass class DeletionReport`
+What acting on a list of identifiers did; it names no identifier.
+
+- fields: given: int, accounts: int, members: int, unknown: int
+
+### `class RiotDeletions(LoggerMixin)`
+Purges the accounts Riot's deletion requests name, and what the bot collected for their members.
+
+- `purge(identifiers: Collection[str], now: datetime) -> DeletionReport` — Purge every linked account whose PUUID is in ``identifiers``, and the data collected for it; return the counts.
+
+## `winter_dragon.cogs.clash.schedule` — `src/winter_dragon/cogs/clash/schedule.py`
+The Clash schedule: the Clash days Riot lists, and what a guild posts and makes for them.
+
+- module names: NAME_SEPARATORS, DAY_NUMBER, CANCELLED_MARK
+- `clash_title(name_key: str) -> str` — Return the name Riot's ``name_key`` stands for: ``worlds`` is ``Worlds Clash``, ``bard_cup`` is ``Bard Cup``.
+- `group_clashes(days: Iterable[ClashDay]) -> list[Clash]` — Return ``days`` grouped into Clashes: days on one platform with one name and theme, starting close together.
+- `store_days(session: Session, platform: Platform, tournaments: Iterable[ClashTournament]) -> list[ClashDay]` — Store the Clash days ``tournaments`` list on ``platform``, updating those stored before; return them. The caller commits.
+- `open_clashes(session: Session, platforms: Iterable[Platform], now: datetime) -> list[Clash]` — Return the Clashes stored on ``platforms`` that aren't over at ``now``, earliest first.
+- `next_day(session: Session, now: datetime) -> ClashDay | None` — Return the next Clash day that starts after ``now`` and isn't cancelled, on any platform.
+- `digest(text: str) -> str` — Return a short digest of ``text``, to tell when what a post shows changed.
+- `post_of(session: Session, guild_id: Snowflake, clash: Clash) -> ClashPost | None` — Return the guild's post of ``clash``, if it has one.
+- `event_of(session: Session, guild_id: Snowflake, day: ClashDay) -> ScheduledEventLink | None` — Return the guild's link to the Discord event of ``day``, if it made one.
+- `skip_of(session: Session, guild_id: Snowflake, clash: Clash) -> SkippedClash | None` — Return the guild's skip of ``clash``, if it skipped it.
+- `is_skipped(session: Session, guild_id: Snowflake, clash: Clash) -> bool` — Whether the guild skipped ``clash``.
+- `skip(session: Session, guild_id: Snowflake, clash: Clash) -> None` — Skip ``clash`` for the guild. The caller commits.
+- `unskip(session: Session, guild_id: Snowflake, clash: Clash) -> None` — Take the guild's skip of ``clash`` back. The caller commits.
+- `state_of(clash: Clash, now: datetime) -> ClashState` — Return where ``clash`` is as of ``now``: over, begun, or still to come.
+- `season(session: Session, platforms: Iterable[Platform], now: datetime) -> list[Clash]` — Return the Clashes on ``platforms`` the bot knows, earliest first: the last few that are done, and all the rest.
+- `async guild_member_accounts(client: Client, bind: Engine | Connection, guild_id: Snowflake) -> list[LinkedAccount]` — Return the linked accounts of the guild's members; a member who left brings none.
+- `async guild_platforms(client: Client, bind: Engine | Connection, guild_id: Snowflake) -> set[Platform]` — Return the platforms the linked accounts of the guild's members play on; a member who left brings none.
+- `clash_of(session: Session, day_id: int) -> Clash | None` — Return the Clash that the stored day ``day_id`` belongs to, with all its days; ``None`` when there is no such day.
+
+### `class ScheduleSettings`
+Settings for the Clash schedule, in its ``cogs.ini`` section.
+
+- attributes: check_hours, event_hours, same_clash_days, done_shown, location
+
+### `class ClashDay(LifecycleModel, table=True)`
+One Clash day as Riot lists it on a platform; shared data, owned by no guild.
+
+- fields: natural_key: ClassVar[tuple[str, ...]], riot_id: int, platform: Platform, theme_id: int, name_key: str,
+  name_key_secondary: str, lock_in_at: datetime, starts_at: datetime, cancelled: bool
+
+### `class ClashPost(LifecycleModel, table=True)`
+A guild's message announcing one Clash, edited as its days change.
+
+- fields: ownership: ClassVar[Ownership], natural_key: ClassVar[tuple[str, ...]], guild_id: int, first_day_id: int,
+  channel_id: int, message_id: int, signature: str
+
+### `class ScheduledEventLink(LifecycleModel, table=True)`
+The Discord scheduled event a guild made for one Clash day.
+
+- fields: ownership: ClassVar[Ownership], natural_key: ClassVar[tuple[str, ...]], guild_id: int, day_id: int, event_id:
+  int, closed: bool
+
+### `class SkippedClash(LifecycleModel, table=True)`
+A Clash a guild skips: it gets no post, event or registration board there.
+
+- fields: ownership: ClassVar[Ownership], natural_key: ClassVar[tuple[str, ...]], guild_id: int, first_day_id: int
+
+### `@dataclass class Clash`
+The Clash days of one Clash on one platform, earliest first.
+
+- fields: days: Sequence[ClashDay]
+- `@property first -> ClashDay` — The Clash's earliest day.
+- `@property platform -> Platform` — The server the Clash is played on.
+- `@property title -> str` — The Clash's name, such as ``Worlds Clash``.
+- `@property cancelled -> bool` — Whether every day of the Clash is cancelled.
+- `number_of(day: ClashDay) -> int` — Return ``day``'s number: the one in Riot's key for it, else its place among the Clash's days.
+- `@property ends_at -> datetime` — When the Clash's last day is over.
+
+### `class ClashState(StrEnum)`
+Where a Clash is as of now.
+
+- attributes: DONE, NOW, UPCOMING
+
+## `winter_dragon.cogs.clash.schedule_cog` — `src/winter_dragon/cogs/clash/schedule_cog.py`
+Keeps the Clash days Riot lists, and has each guild that turned its schedule on announce them.
+
+### `class ClashSchedule(Cog)`
+Asks Riot which Clashes are on for every guild that uses Clash, then has each guild with its schedule on announce them.
+
+- `@property announcer -> Announcer` — What posts and makes the guilds' Clashes.
+- `riot() -> RiotClient` — Return the client the bot asks Riot with; tests replace it with a fake.
+- `@Cog.periodic async check_schedule() -> None` — Fetch the Clash days of every platform a scheduled guild's members play on, then announce them.
+- `async check(now: datetime) -> None` — Run one check as of ``now``: fetch days for every guild that uses Clash, announce in those with a schedule.
+- `async fetch_days(platforms: Collection[Platform]) -> None` — Ask Riot for each platform's Clashes and store their days; a platform Riot can't answer keeps its stored days.
+
+## `winter_dragon.cogs.clash.settings` — `src/winter_dragon/cogs/clash/settings.py`
+A guild's Clash settings: which parts of Clash it uses, where posts go, who organises, and how posts look.
+
+- module names: DEFAULT_NAMING_PATTERN, MAX_NAMING_PATTERN_LENGTH, MAX_BANNER_URL_LENGTH, MAX_DEADLINE_HOURS,
+  NAMING_PATTERN
+- `settings_of(session: Session, guild_id: Snowflake) -> GuildClashSettings` — Return the Clash settings of the guild ``guild_id``; a guild that never changed any gets the defaults, unsaved.
+- `change_settings(session: Session, guild_id: Snowflake, **changes: object) -> GuildClashSettings` — Set the named settings of the guild ``guild_id``, keeping the others; return the stored row. The caller commits.
+- `is_naming_pattern(pattern: str) -> bool` — Whether ``pattern`` is a usable naming pattern: short, plain text with only ``{clash}`` and ``{n}`` in braces.
+- `clash_day_name(pattern: str, clash: str, day: int) -> str` — Return the name ``pattern`` gives day ``day`` of the Clash called ``clash``.
+
+### `class PlacementStrategy(StrEnum)`
+How members of the clash pool are placed into teams.
+
+- attributes: AUTOMATIC, APPROVAL, CAPTAINS_PICK
+- `@property label -> str` — The strategy's name, as the setup panel shows it.
+- `@property description -> str` — What the strategy does, in one sentence.
+
+### `class PlacementRule(StrEnum)`
+A rule the automatic draw follows after the hard rule that members are placed only within their region.
+
+- attributes: KEEP_TEAMS, BENCH_FIRST, PAIR_RESULTS, OFFICIAL_RANK
+- `@property column -> str` — The settings column that switches the rule on or off.
+- `@property label -> str` — The rule's name, as the setup panel shows it.
+- `@property description -> str` — What the rule does, in one sentence.
+
+### `class GuildClashSettings(DiscordKeyedModel, table=True)`
+One guild's Clash settings; ``id`` is the guild's. A guild without a row has every default.
+
+- fields: ownership: ClassVar[Ownership], schedule_enabled: bool, registration_enabled: bool, tracking_enabled: bool,
+  channel_id: int | None, organiser_role_id: int | None, ping_role_id: int | None, placement: PlacementStrategy,
+  deadline_hours_before: int | None, timestamps: bool, banner_url: str | None, naming_pattern: str, keep_teams: bool,
+  bench_first: bool, pair_results: bool, official_rank: bool
+- `rule_on(rule: PlacementRule) -> bool` — Whether the guild follows ``rule``.
+
+## `winter_dragon.cogs.clash.testing` — `src/winter_dragon/cogs/clash/testing.py`
+Test setup shared by the Clash tests: a stored Clash, linked members, teams, and button presses.
+
+- module names: GUILD, CHANNEL, BOARD_MESSAGE, NOW, DAY_ONE, DAY_TWO, LOCK_IN_ONE
+- `tournament(riot_id: int, day: str, start: datetime) -> ClashTournament` — Return Riot's Clash tournament ``riot_id``, the Worlds Clash day ``day``, that starts at ``start``.
+- `asker(user_id: int) -> User` — Return the Discord user ``user_id``, as the one who presses a button.
+- `link(engine: Engine, user_id: int, platform: Platform=Platform.EUW1, name: str='Player') -> int` — Link a Riot account of ``user_id`` on ``platform``, going by ``name``; return its ID.
+- `enable(engine: Engine, **changes: object) -> None` — Turn registration on for the test guild, with its Clash channel set, and apply ``changes`` to its settings.
+- `store_world_days(engine: Engine) -> tuple[int, int]` — Store the two days of the test Worlds Clash on EUW; return their IDs, first day first.
+- `make_team(engine: Engine, *members: int) -> int` — Create a lasting team led by the first of ``members``, and join the others to it; return its ID.
+- `nested(components: list[dict[str, Any]]) -> Generator[dict[str, Any]]` — Yield every component of ``components``, and the ones inside them.
+- `texts(components: list[dict[str, Any]]) -> str` — Return the text of every text display in ``components``.
+- `labels(components: list[dict[str, Any]]) -> list[str]` — Return the label of every button in ``components``.
+- `async posted(cog: ClashRegistrations, at: datetime=NOW) -> None` — Run one registration check as of ``at``.
+- `board_text(client: RecordingClient) -> str` — Return the text of the board as the bot last sent or edited it.
+- `refusal(client: RecordingClient) -> str` — Return what the bot last told the member: a refusal is an ephemeral reply.
+- `async click(cog: ClashRegistrations, handler: Any, make: Callable[..., ComponentInteraction], user_id: int, day: int, values: list[str] | None=None, *, permissions: Permissions | None=None, params: tuple[str, ...]=()) -> None` — Have the member ``user_id`` press the button, or pick from the menu, ``handler`` of the day ``day``.
+- `async entered(engine: Engine, cog: ClashRegistrations, make: Callable[..., ComponentInteraction], day: int, *members: int) -> int` — Post the board, then have the first of ``members`` enter a new team of them into ``day``; return the team's ID.
+- `seed_history(engine: Engine, user_id: int, *played: bool) -> None` — Give ``user_id`` an earlier Clash week for each of ``played``, oldest first.
+- `puuid_of(user_id: int, platform: Platform=Platform.EUW1, name: str='Player') -> str` — Return the PUUID that :func:`link` gives the account of ``user_id`` going by ``name``.
+
+## `winter_dragon.cogs.clash.tracking` — `src/winter_dragon/cogs/clash/tracking.py`
+Tracking: following members' Clash teams in the League client, and reminding captains before lock-in.
+
+- `async poll(riot: RiotApi, accounts: Sequence[LinkedAccount], limit: int) -> dict[str, ClashTeam]` — Ask Riot which Clash team each of the first ``limit`` ``accounts`` is on; return the teams by account PUUID.
+- `apply_client(session: Session, registration: ClashRegistration, clash: Clash, polled: Mapping[str, ClashTeam], accounts: Mapping[str, LinkedAccount]) -> bool` — Mark who is on the Riot team of each day and enter Riot teams nobody registered; return whether anything changed.
+- `is_ready(each: Listed) -> bool` — Whether the team has all five places taken by players on the Riot team.
+- `reminder_due(day: ClashDay, now: datetime) -> bool` — Whether ``now`` is within the reminder window before ``day``'s lock-in, which is before its start.
+- `reminded(session: Session, registration: ClashRegistration, day: ClashDay) -> bool` — Whether the reminder for ``day`` was posted.
+- `mark_reminded(session: Session, registration: ClashRegistration, day: ClashDay, channel_id: int) -> None` — Remember that the reminder for ``day`` was posted.
+- `reminder_lines(session: Session, registration: ClashRegistration, day: ClashDay) -> tuple[list[str], list[str]]` — Return who to name in the reminder of ``day``: the captains of ready teams, then those of short teams.
+
+### `class TrackingSettings`
+Settings for following Clash teams in the client, in the ``cogs.ini`` section.
+
+- attributes: poll_minutes, max_lookups, reminder_minutes
+
+### `class ClashReminder(LifecycleModel, table=True)`
+Marks that a guild's lock-in reminder for one Clash day was posted, so it is posted once.
+
+- fields: ownership: ClassVar[Ownership], natural_key: ClassVar[tuple[str, ...]], registration_id: int, day_id: int,
+  channel_id: int
+
+## `winter_dragon.cogs.clash.tracking_cog` — `src/winter_dragon/cogs/clash/tracking_cog.py`
+Follows the members of guilds that turned tracking on through Riot's Clash API, and reminds captains before lock-in.
+
+### `class ClashTracking(Cog)`
+Marks who is on their Clash team in the client, enters teams made in the client first, and sends the reminder.
+
+- `riot() -> RiotApi` — Return the client the bot asks Riot with; tests replace it with a fake.
+- `@property registrar -> Registrar` — What edits the boards.
+- `@Cog.periodic async check_tracking() -> None` — Follow the Clash teams of every guild with tracking on.
+- `async check(now: datetime) -> None` — Run one round as of ``now``.
+- `async client_send(channel_id: int, card: Container) -> bool` — Send ``card`` to the channel; return whether Discord took it.
+
 ## `winter_dragon.cogs.fuel` — `src/winter_dragon/cogs/fuel.py`
 The /fuel command group: log refuels, and graph fuel efficiency over time.
 
@@ -441,6 +959,234 @@ A reminder sent once, then soft-deleted.
 A reminder sent again every :attr:`repeat_every`, until removed.
 
 - fields: repeat_every: timedelta
+
+## `winter_dragon.cogs.riot.api` — `src/winter_dragon/cogs/riot/api.py`
+The parts of Riot's API answers the bot reads, named as Riot's DTOs are (https://developer.riotgames.com/apis).
+
+### `class RiotModel(BaseModel)`
+A part of a Riot API answer.
+
+- attributes: model_config
+
+### `class Account(RiotModel)`
+account-v1's ``AccountDto``: a Riot account and its current Riot ID.
+
+- fields: puuid: Puuid, game_name: str, tag_line: str
+- `@property riot_id -> RiotId` — The account's current Riot ID.
+
+### `class ActiveRegion(RiotModel)`
+account-v1's ``AccountRegionDTO``: the platform an account last played a game on.
+
+- fields: puuid: Puuid, game: str, region: str
+
+### `class Summoner(RiotModel)`
+summoner-v4's ``SummonerDTO``: an account's League of Legends profile on one platform.
+
+- fields: puuid: Puuid, profile_icon_id: int, summoner_level: int
+
+### `class LeagueEntry(RiotModel)`
+league-v4's ``LeagueEntryDTO``: an account's official rank in one ranked queue.
+
+- fields: queue_type: str, tier: str, rank: str, league_points: int, wins: int, losses: int
+
+### `class ClashPhase(RiotModel)`
+clash-v1's ``TournamentPhaseDto``: one Clash day.
+
+- fields: id: int, registration_time: datetime, start_time: datetime, cancelled: bool
+
+### `class ClashTournament(RiotModel)`
+clash-v1's ``TournamentDto``: one Clash, with its days.
+
+- fields: id: int, theme_id: int, name_key: str, name_key_secondary: str, schedule: list[ClashPhase]
+
+### `class ClashPlayer(RiotModel)`
+clash-v1's ``PlayerDto``: an account's place on a Clash team.
+
+- fields: puuid: Puuid, team_id: str | None, position: str, role: str
+
+### `class ClashTeam(RiotModel)`
+clash-v1's ``TeamDto``: a Clash team, as the client shows it.
+
+- fields: id: str, tournament_id: int, name: str, abbreviation: str, tier: int, players: list[ClashPlayer]
+
+### `class MatchMetadata(RiotModel)`
+match-v5's ``MetadataDto``.
+
+- fields: match_id: str, participants: list[Puuid]
+
+### `class Participant(RiotModel)`
+match-v5's ``ParticipantDto``: one player's game; only the fields the bot reads so far.
+
+- fields: puuid: Puuid, team_id: int, win: bool, champion_name: str, team_position: str, kills: int, deaths: int,
+  assists: int
+
+### `class MatchInfo(RiotModel)`
+match-v5's ``InfoDto``.
+
+- fields: game_creation: datetime, game_duration: int, queue_id: int, participants: list[Participant]
+
+### `class Match(RiotModel)`
+match-v5's ``MatchDto``: one game.
+
+- fields: metadata: MatchMetadata, info: MatchInfo
+
+## `winter_dragon.cogs.riot.client` — `src/winter_dragon/cogs/riot/client.py`
+Ask Riot's API about accounts, ranks, Clash and games.
+
+- module names: NOT_FOUND, LOL, KEY_HEADER, ACCOUNT, ACTIVE_REGION, SUMMONER, LEAGUE_ENTRIES, CLASH_TOURNAMENTS,
+  CLASH_PLAYERS, CLASH_TEAM, MATCH_IDS, MATCH
+
+### `class RiotUnavailable(BaseError)`
+Riot couldn't be asked, refused, or answered something unexpected; the message says which, for the user.
+
+### `class RiotApi(Protocol)`
+The Riot API calls features make; :class:`RiotClient` sends them, the fake client answers them in tests.
+
+- `async account_by_riot_id(riot_id: RiotId) -> Account | RiotUnavailable | None` — account-v1: the account going by ``riot_id`` now; ``None`` when no account does.
+- `async account_by_puuid(puuid: Puuid) -> Account | RiotUnavailable | None` — account-v1: the account ``puuid`` with its current Riot ID; ``None`` when Riot doesn't know it.
+- `async active_platform(puuid: Puuid) -> Platform | RiotUnavailable | None` — account-v1: the platform ``puuid`` last played League on; ``None`` when it never did, or Riot names another.
+- `async summoner(platform: Platform, puuid: Puuid) -> Summoner | RiotUnavailable | None` — summoner-v4: the League profile of ``puuid`` on ``platform``, with its profile icon.
+- `async league_entries(platform: Platform, puuid: Puuid) -> list[LeagueEntry] | RiotUnavailable` — league-v4: the official rank of ``puuid`` in each ranked queue it played on ``platform``.
+- `async clash_tournaments(platform: Platform) -> list[ClashTournament] | RiotUnavailable` — clash-v1: the active and upcoming Clashes on ``platform``.
+- `async clash_players(platform: Platform, puuid: Puuid) -> list[ClashPlayer] | RiotUnavailable` — clash-v1: the Clash teams ``puuid`` is on, on ``platform``.
+- `async clash_team(platform: Platform, team_id: str) -> ClashTeam | RiotUnavailable | None` — clash-v1: the Clash team ``team_id`` on ``platform``.
+- `async match_ids(platform: Platform, puuid: Puuid, *, queue: int | None=None, start: int=0, count: int=20, start_time: datetime | None=None) -> list[str] | RiotUnavailable` — match-v5: the IDs of the latest games of ``puuid``, newest first; filtered by ``queue`` and ``start_time``.
+- `async match(platform: Platform, match_id: str) -> Match | RiotUnavailable | None` — match-v5: the game ``match_id``, played on ``platform``.
+
+### `class RiotClient(LoggerMixin)`
+Asks Riot's API; use as ``async with RiotClient() as riot``.
+
+- `@with_known_exception async account_by_riot_id(riot_id: RiotId) -> Account | None` — account-v1: the account going by ``riot_id`` now; ``None`` when no account does.
+- `@with_known_exception async account_by_puuid(puuid: Puuid) -> Account | None` — account-v1: the account ``puuid`` with its current Riot ID; ``None`` when Riot doesn't know it.
+- `@with_known_exception async active_platform(puuid: Puuid) -> Platform | None` — account-v1: the platform ``puuid`` last played League on; ``None`` when it never did, or Riot names another.
+- `@with_known_exception async summoner(platform: Platform, puuid: Puuid) -> Summoner | None` — summoner-v4: the League profile of ``puuid`` on ``platform``, with its profile icon.
+- `@with_known_exception async league_entries(platform: Platform, puuid: Puuid) -> list[LeagueEntry]` — league-v4: the official rank of ``puuid`` in each ranked queue it played on ``platform``.
+- `@with_known_exception async clash_tournaments(platform: Platform) -> list[ClashTournament]` — clash-v1: the active and upcoming Clashes on ``platform``.
+- `@with_known_exception async clash_players(platform: Platform, puuid: Puuid) -> list[ClashPlayer]` — clash-v1: the Clash teams ``puuid`` is on, on ``platform``.
+- `@with_known_exception async clash_team(platform: Platform, team_id: str) -> ClashTeam | None` — clash-v1: the Clash team ``team_id`` on ``platform``.
+- `@with_known_exception async match_ids(platform: Platform, puuid: Puuid, *, queue: int | None=None, start: int=0, count: int=20, start_time: datetime | None=None) -> list[str]` — match-v5: the IDs of the latest games of ``puuid``, newest first; filtered by ``queue`` and ``start_time``.
+- `@with_known_exception async match(platform: Platform, match_id: str) -> Match | None` — match-v5: the game ``match_id``, played on ``platform``.
+
+## `winter_dragon.cogs.riot.cog` — `src/winter_dragon/cogs/riot/cog.py`
+Background upkeep of the Riot linking tables, which the bot runs whatever feature uses them.
+
+### `class RiotAccounts(Cog)`
+Deletes expired icon challenges for good, every :attr:`LinkingSettings.challenge_minutes` minutes.
+
+- `@Cog.periodic async purge_challenges() -> None` — Delete the icon challenges that expired.
+
+## `winter_dragon.cogs.riot.linking` — `src/winter_dragon/cogs/riot/linking.py`
+Linking a Riot account to a member, once they proved they own it.
+
+- module names: RIOT_CONNECTION, LINKING_PAGE
+- `async connected_accounts(riot: RiotApi, connections: Iterable[UserConnection]) -> list[ConnectedAccount]` — Return the League accounts behind the verified Riot connections among ``connections``, each once.
+- `linked_accounts(session: Session, user_id: int) -> Generator[LinkedAccount]` — Yield the member ``user_id``'s linked accounts, by Riot ID.
+- `is_linked(session: Session, user_id: int, puuid: Puuid) -> bool` — Whether the member ``user_id`` linked the account ``puuid``.
+- `link(session: Session, user_id: int, account: ConnectedAccount, proven_by: ProvenBy) -> LinkedAccount` — Link ``account`` to the member ``user_id``, proven by ``proven_by``; linking it again refreshes its Riot ID.
+- `unlink(session: Session, user_id: int, linked_id: int | None) -> bool` — Unlink the member ``user_id``'s linked account ``linked_id``; whether there was one. The caller commits.
+- `open_challenges(session: Session, user_id: int, now: datetime) -> Generator[IconChallenge]` — Yield the member ``user_id``'s icon challenges that haven't expired at ``now``, soonest to expire first.
+- `purge_expired_challenges(session: Session, now: datetime) -> int` — Delete every icon challenge expired at ``now``, for good; return how many. The caller commits.
+- `async start_challenge(session: Session, riot: RiotApi, user_id: int, riot_id: RiotId, now: datetime, dice: random.Random | None=None) -> IconChallenge` — Open an icon challenge for the account going by ``riot_id``, replacing the member's open one for it.
+- `async check_challenge(session: Session, riot: RiotApi, user_id: int, challenge_id: int | None, now: datetime) -> LinkedAccount` — Link the account of the member ``user_id``'s challenge ``challenge_id`` if it wears the challenge's icon at ``now``.
+
+### `class LinkingSettings`
+Settings for linking Riot accounts, in their ``cogs.ini`` section.
+
+- attributes: challenge_minutes, last_starter_icon, icon_url
+
+### `class ProvenBy(StrEnum)`
+How a member proved they own a linked account.
+
+- attributes: DISCORD_CONNECTION, ICON_CHALLENGE
+- `@property label -> str` — The proof in words, as the dashboard shows it.
+
+### `class RiotAccountRow(LifecycleModel)`
+What a linked account and an open icon challenge share: the member who owns it, and the Riot account it names.
+
+- fields: ownership: ClassVar[Ownership], natural_key: ClassVar[tuple[str, ...]], user_id: int, puuid: str, game_name:
+  str, tag_line: str, platform: Platform
+- `@property riot_id -> RiotId` — The account's Riot ID, as Riot last spelled it.
+- `@property connected -> ConnectedAccount` — The account this row names.
+
+### `class LinkedAccount(RiotAccountRow, table=True)`
+A Riot account a member proved is theirs; Clash and Ranked tracking follow it. ``user_id`` owns it.
+
+- fields: proven_by: ProvenBy
+
+### `class IconChallenge(RiotAccountRow, table=True)`
+An open icon challenge: the member links the account once it wears ``icon_id``, before ``expires_at``.
+
+- fields: icon_id: int, expires_at: datetime
+
+### `@dataclass class ConnectedAccount`
+A Riot account read from Riot, ready to link: who it is now, and where it plays.
+
+- fields: puuid: Puuid, riot_id: RiotId, platform: Platform
+
+## `winter_dragon.cogs.riot.routing` — `src/winter_dragon/cogs/riot/routing.py`
+Where a Riot API call goes: platforms, regional routes, and the Riot ID players are known by.
+
+- module names: PUUID_LENGTH, GAME_NAME_LENGTH, TAG_LINE_LENGTH, PLATFORM_INFO
+- `type Puuid = str`
+- `is_puuid(value: str) -> bool` — Whether ``value`` has the shape of a PUUID: 78 characters of letters, digits, ``-`` and ``_``.
+
+### `class RegionalRoute(StrEnum)`
+A cluster of platforms; account-v1 and match-v5 are routed to one.
+
+- attributes: AMERICAS, ASIA, EUROPE, SEA
+- `@property host -> str` — The route's API host.
+
+### `class Platform(StrEnum)`
+A League of Legends server; summoner-v4, league-v4 and clash-v1 are routed to the account's platform.
+
+- attributes: BR1, EUN1, EUW1, JP1, KR, LA1, LA2, ME1, NA1, OC1, RU, SG2, TR1, TW2, VN2
+- `@classmethod parse(value: str) -> Self | None` — Return the platform named ``value`` in any case, as account-v1's region endpoint gives it; ``None`` if unknown.
+- `@property host -> str` — The platform's API host.
+- `@property match_route -> RegionalRoute` — The regional route match-v5 answers this platform's games on.
+- `@property label -> str` — The server's short name players know, such as ``EUW``.
+
+### `@dataclass class RiotId`
+The name a player goes by, ``game_name#tag_line``; it can change, the PUUID can't.
+
+- fields: game_name: str, tag_line: str
+- `@classmethod parse(text: str) -> Self | None` — Return the Riot ID typed as ``Name#TAG``, or ``None`` when ``text`` isn't one.
+- `matches(other: RiotId) -> bool` — Whether ``other`` names the same player; Riot IDs ignore case.
+
+## `winter_dragon.cogs.riot.settings` — `src/winter_dragon/cogs/riot/settings.py`
+Settings for the Riot API client, in its ``cogs.ini`` section.
+
+### `class RiotSettings`
+The bot's Riot API key, and how it talks to Riot.
+
+- attributes: api_key, account_route, request_timeout
+
+## `winter_dragon.cogs.riot.testing` — `src/winter_dragon/cogs/riot/testing.py`
+A :class:`~winter_dragon.cogs.riot.client.RiotApi` that answers from memory, so no test calls Riot.
+
+### `@dataclass class FakeAccount`
+One account the fake knows: the account as account-v1 answers it, the platform it plays on, and its icon.
+
+- fields: account: Account, platform: Platform, icon: int
+
+### `@dataclass class FakeRiotClient`
+Answers Riot API calls from what it was loaded with; with ``down`` set, every call is :class:`RiotUnavailable`.
+
+- fields: down: bool, accounts: dict[Puuid, FakeAccount], league: dict[Puuid, list[LeagueEntry]], tournaments:
+  dict[Platform, list[ClashTournament]], clash_players_by_puuid: dict[Puuid, list[ClashPlayer]], teams: dict[str,
+  ClashTeam], matches: dict[str, Match]
+- `add_account(puuid: Puuid, riot_id: RiotId, platform: Platform, *, icon: int=0) -> None` — Know the account ``puuid``, going by ``riot_id`` and playing on ``platform`` with profile icon ``icon``.
+- `set_icon(puuid: Puuid, icon: int) -> None` — Change the profile icon of the account ``puuid``, as its player does in the client.
+- `rename(puuid: Puuid, riot_id: RiotId) -> None` — Change the Riot ID of the account ``puuid``.
+- `async account_by_riot_id(riot_id: RiotId) -> Account | RiotUnavailable | None` — Return the known account going by ``riot_id``, in any case.
+- `async account_by_puuid(puuid: Puuid) -> Account | RiotUnavailable | None` — Return the known account ``puuid``.
+- `async active_platform(puuid: Puuid) -> Platform | RiotUnavailable | None` — Return the platform the known account ``puuid`` plays on.
+- `async summoner(platform: Platform, puuid: Puuid) -> Summoner | RiotUnavailable | None` — Return the known account's profile, when it plays on ``platform``.
+- `async league_entries(platform: Platform, puuid: Puuid) -> list[LeagueEntry] | RiotUnavailable` — Return the entries loaded for ``puuid``.
+- `async clash_tournaments(platform: Platform) -> list[ClashTournament] | RiotUnavailable` — Return the Clashes loaded for ``platform``.
+- `async clash_players(platform: Platform, puuid: Puuid) -> list[ClashPlayer] | RiotUnavailable` — Return the Clash team places loaded for ``puuid``.
+- `async clash_team(platform: Platform, team_id: str) -> ClashTeam | RiotUnavailable | None` — Return the Clash team loaded as ``team_id``.
+- `async match_ids(platform: Platform, puuid: Puuid, *, queue: int | None=None, start: int=0, count: int=20, start_time: datetime | None=None) -> list[str] | RiotUnavailable` — Return the IDs of the loaded games ``puuid`` played, newest first, filtered as match-v5 filters them.
+- `async match(platform: Platform, match_id: str) -> Match | RiotUnavailable | None` — Return the game loaded as ``match_id``.
 
 ## `winter_dragon.cogs.stats` — `src/winter_dragon/cogs/stats.py`
 The /stats command group: a guild's member counts, shown on demand and as the names of locked voice channels.
@@ -782,7 +1528,7 @@ Whether a team was drawn for one occasion or is kept.
 ### `class TeamOrigin(StrEnum)`
 How a team came to be.
 
-- attributes: CREATED, VOICE_SPLIT, TEXT_SPLIT, SOLO_TOURNAMENT
+- attributes: CREATED, VOICE_SPLIT, TEXT_SPLIT, SOLO_TOURNAMENT, CLASH_POOL, CLIENT_FIRST, CLASH_OPPONENT
 
 ### `class Team(LifecycleModel, table=True)`
 A group of members, from any guild, apart from any tournament; it belongs to no guild.
@@ -1067,7 +1813,8 @@ One player's answer to a vote; voting again changes it.
 ## `winter_dragon.cogs.tournament.service` — `src/winter_dragon/cogs/tournament/service.py`
 What can happen to a tournament: signing up, forming teams, running the bracket, drafting and voting.
 
-- module names: PHASES: StateMachine[MatchPhase, MatchStep, PhaseContext]
+- module names: ExternalCheck, EXTERNAL_BRACKETS: list[ExternalCheck], PHASES: StateMachine[MatchPhase, MatchStep,
+  PhaseContext]
 - `visible_tournaments(session: Session, guild_id: Snowflake, user_id: Snowflake, channel_id: Snowflake | None, *, include_over: bool=False) -> Generator[Tournament]` — Yield the guild's tournaments that ``user_id`` organises, signed up for, or that are posted in ``channel_id``, by name.
 - `posts_of(session: Session, tournament: Tournament) -> Generator[TournamentPost]` — Yield the tournament's posts.
 - `add_post(session: Session, tournament: Tournament, channel_id: Snowflake, message_id: Snowflake) -> None` — Record that the tournament is shown by ``message_id`` in ``channel_id``.
@@ -1077,6 +1824,9 @@ What can happen to a tournament: signing up, forming teams, running the bracket,
 - `roster(session: Session, entry: TournamentEntry) -> list[Snowflake]` — Return the user IDs of the entry's players.
 - `rosters_of(session: Session, entries: Iterable[TournamentEntry]) -> dict[int, list[Snowflake]]` — Return the user IDs of each entry's players, by entry ID, in one query whatever the number of entries.
 - `matches_of(session: Session, tournament: Tournament) -> list[TournamentMatch]` — Return the tournament's matches, round by round, top to bottom.
+- `require_managed_id(session: Session, tournament_id: int | None) -> None` — Refuse when another feature runs the bracket of tournament ``tournament_id``, so nobody starts or edits it here.
+- `require_managed(session: Session, tournament: Tournament) -> None` — Refuse when another feature runs ``tournament``'s bracket.
+- `require_managed_match(session: Session, match_id: int) -> None` — Refuse when another feature runs the bracket of match ``match_id``.
 - `record_event(session: Session, match: TournamentMatch, kind: MatchEventKind, actor_id: Snowflake, detail: str='') -> None` — Record that ``actor_id`` did ``kind`` in ``match`` now, with a short ``detail``.
 - `match_log(session: Session, match: TournamentMatch) -> list[MatchEvent | LineupChange]` — Return what happened in ``match``: its events, and the lineup changes made for it, oldest first.
 - `sign_up(session: Session, tournament: Tournament, user_id: Snowflake) -> None` — Sign ``user_id`` up for a solo tournament.

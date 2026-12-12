@@ -215,7 +215,7 @@ class Interaction[M: InteractionModel](Entity[M]):
         """
         payload = message_data(content=content, embeds=embeds, components=components, files=files)
         result = await self.client.patch(self._webhook_path + t"/messages/@original", **request_body(payload, files))
-        return self._entity(result, MessageModel, Message)
+        return self._entity(result, Message)
 
     async def delete_original(self) -> NetworkError | None:
         """DELETE /webhooks/{application_id}/{token}/messages/@original - remove the initial response."""
@@ -234,7 +234,7 @@ class Interaction[M: InteractionModel](Entity[M]):
         flags = MessageFlags.EPHEMERAL if ephemeral else None
         payload = message_data(content=content, embeds=embeds, components=components, flags=flags, files=files)
         result = await self.client.post(self._webhook_path, **request_body(payload, files))
-        return self._entity(result, MessageModel, Message)
+        return self._entity(result, Message)
 
 
 class CommandInteraction(Interaction[CommandInteractionModel]):

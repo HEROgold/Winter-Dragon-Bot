@@ -106,6 +106,33 @@ kind = "embed"
 private = true
 reply = "Unlocked this channel for @Newcomers."
 
+[clash]
+about = """
+League of Legends Clash. Members link the Riot accounts they play on, and a server's admins set up which parts of Clash the server uses."""
+setup = """
+Members link their accounts on the dashboard's Riot accounts page, through the Riot connection on their Discord profile or with a profile icon. The bot needs a dashboard address set to link to. A member who may manage the server opens the settings panel with /clash setup. With the schedule turned on and a Clash channel set, the bot checks Riot's Clash schedule every day and posts each Clash in that channel. For each Clash day it makes a Discord event; it needs the Create Events permission for that, and Send Messages in the Clash channel. /clash schedule lists the Clashes the bot knows, and an organiser skips one there. With registration turned on, the bot posts one board per Clash in the Clash channel, checking every 15 minutes. A captain presses Enter a team under a day and picks one of their lasting teams. Every listed member presses Confirm, choosing the linked account they play on, or Decline; they can't confirm without an account in the Clash's region. Members who haven't answered by the confirmation deadline count as declined, which opens their spot. Leave takes a member out of a day. A member without a team presses Join the pool and picks the account they play on, which has to be in the Clash's region. With the automatic placement, the draw runs at the confirmation deadline. It fills the open spots of teams that captains entered, then makes new teams of five from the pool, placing the member who sat out the most Clash weeks first. Members left over are on the bench, which the board shows. The placement rules panel setting switches off keeping a captain's team together, the bench-first order, and two tie-breaks. Among members benched equally long, the draw prefers those who won more of the games they played together, and then those whose official Riot rank is close to their team's. With Organiser approves, the draw only proposes a placement and the board gets a Review placement button. Organisers open it to swap members and approve; nobody else can. With Captains pick, a captain with an open spot presses Pick a player and takes a member from the pool until the day starts. With tracking turned on, the bot asks Riot every 10 minutes (at most 60 accounts a round) which Clash team each linked member is on. Members on the Riot team of the day get an in the client mark on the board. A Riot team made in the client first gets an entry when two or more of its members are linked guild members, or one of them joined the pool. An hour before lock-in the bot posts one reminder naming the captains of teams that are ready (five on the Riot team) and those that are short. Once a day has started, the bot reads the Clash games of the confirmed players from Riot and rebuilds each Riot bracket as a tournament the bot organises, with the guild's team and its opponents; a team that lost plays the consolation bracket, which is its own tournament. The bot keeps the opponents' team name and tier, but no player of theirs. These brackets are Riot's, so the tournament commands can't start or change them. When the day is over, the board lists how each team fared. Every few hours the bot also reads the latest Clash, Ranked 5s, Flex and Solo/Duo games of linked members, and counts for each pair of members the games they won and lost on one side. It keeps only those counts per queue, never a match, account or time. Members turn this off on the Riot accounts page; deleting the counts on Your data doesn't stop it. When Riot forwards its users' deletion requests as a list of account identifiers, a bot owner pastes the list on the dashboard's Riot deletion requests page. The bot then purges each matching linked account and the rank and pair results collected for its member, and logs how many matched but never the identifiers."""
+
+[clash.commands.link]
+usage = "/clash link"
+private = true
+reply = """
+Link your Riot account on the dashboard, through the Riot connection on your Discord profile or with a profile icon. Linking opts you in to Winter Dragon collecting the account's Clash and ranked data; to opt out, unlink it there or delete its data on Your data.
+[Link a Riot account] (a button that opens the dashboard's Riot accounts page)"""
+
+[clash.commands.schedule]
+usage = "/clash schedule"
+who = "Anyone in a server; members who may manage the server, or hold the Clash organiser role, can skip a Clash."
+kind = "card"
+private = true
+reply = "A card listing the season's Clashes the bot knows. A Clash that is over has a filled mark, the one on now a ringed mark, and each one to come an empty mark, with its days and when they start. An organiser gets a Skip button beside each Clash to come; skipping one deletes its post and events and keeps the bot from making them, and a Restore button brings them back."
+
+[clash.commands.setup]
+usage = "/clash setup"
+who = "Members who may manage the server, in a server."
+kind = "card"
+private = true
+reply = "A settings card with a section per setting and a button to change it: the schedule, registration and tracking toggles, the Clash channel, the organiser and ping roles, how members are placed, the confirmation deadline, timestamps, and the naming pattern and banner. Each change shows on the card at once."
+
 [fuel]
 about = """
 Log each time you fill your car's tank, and see how many kilometres you get per litre (or litres per 100 km) over time. Your logs are yours; other members can't see them."""

@@ -49,14 +49,14 @@ class BaseGlobalCommand(ClientBound):
         path = await self._path()
         if is_network_error(path):
             return path
-        return self._entity(await self.client.get(path, reuse_response=reuse_response), ApplicationCommand, GlobalCommand)
+        return self._entity(await self.client.get(path, reuse_response=reuse_response), GlobalCommand)
 
     async def edit(self, params: ApplicationCommandParams) -> GlobalCommand | NetworkError:
         """PATCH /applications/{application_id}/commands/{command_id} - replace the command's definition."""
         path = await self._path()
         if is_network_error(path):
             return path
-        return self._entity(await self.client.patch(path, json=params.to_json()), ApplicationCommand, GlobalCommand)
+        return self._entity(await self.client.patch(path, json=params.to_json()), GlobalCommand)
 
     async def delete(self) -> NetworkError | None:
         """DELETE /applications/{application_id}/commands/{command_id}."""
@@ -152,7 +152,7 @@ class GlobalCommandStore(EntityStore[PartialGlobalCommand]):
         path = await self.path()
         if is_network_error(path):
             return path
-        return self._entity(await self.client.post(path, json=params.to_json()), ApplicationCommand, GlobalCommand)
+        return self._entity(await self.client.post(path, json=params.to_json()), GlobalCommand)
 
     async def fetch_all(self, *, reuse_response: bool = False) -> Generator[GlobalCommand] | NetworkError:
         """GET /applications/{application_id}/commands - every registered global command.
@@ -162,7 +162,7 @@ class GlobalCommandStore(EntityStore[PartialGlobalCommand]):
         path = await self.path()
         if is_network_error(path):
             return path
-        return self._entities(await self.client.get(path, reuse_response=reuse_response), ApplicationCommand, GlobalCommand)
+        return self._entities(await self.client.get(path, reuse_response=reuse_response), GlobalCommand)
 
     async def overwrite(self, params: Iterable[ApplicationCommandParams]) -> Generator[GlobalCommand] | NetworkError:
         """PUT /applications/{application_id}/commands - replace every global command with ``params``.
@@ -173,7 +173,7 @@ class GlobalCommandStore(EntityStore[PartialGlobalCommand]):
         if is_network_error(path):
             return path
         body = [command.to_json() for command in params]
-        return self._entities(await self.client.put(path, json=body), ApplicationCommand, GlobalCommand)
+        return self._entities(await self.client.put(path, json=body), GlobalCommand)
 
 
 class BaseGuildCommand(ClientBound):
@@ -206,14 +206,14 @@ class BaseGuildCommand(ClientBound):
         path = await self._path()
         if is_network_error(path):
             return path
-        return self._entity(await self.client.get(path, reuse_response=reuse_response), ApplicationCommand, GuildCommand)
+        return self._entity(await self.client.get(path, reuse_response=reuse_response), GuildCommand)
 
     async def edit(self, params: ApplicationCommandParams) -> GuildCommand | NetworkError:
         """PATCH /applications/{application_id}/guilds/{guild_id}/commands/{command_id} - replace the definition."""
         path = await self._path()
         if is_network_error(path):
             return path
-        return self._entity(await self.client.patch(path, json=params.to_json()), ApplicationCommand, GuildCommand)
+        return self._entity(await self.client.patch(path, json=params.to_json()), GuildCommand)
 
     async def delete(self) -> NetworkError | None:
         """DELETE /applications/{application_id}/guilds/{guild_id}/commands/{command_id}."""
@@ -276,7 +276,7 @@ class GuildCommandStore(Store):
         path = await self.path()
         if is_network_error(path):
             return path
-        return self._entity(await self.client.post(path, json=params.to_json()), ApplicationCommand, GuildCommand)
+        return self._entity(await self.client.post(path, json=params.to_json()), GuildCommand)
 
     async def fetch_all(self, *, reuse_response: bool = False) -> Generator[GuildCommand] | NetworkError:
         """GET /applications/{application_id}/guilds/{guild_id}/commands - every command registered in the guild.
@@ -286,7 +286,7 @@ class GuildCommandStore(Store):
         path = await self.path()
         if is_network_error(path):
             return path
-        return self._entities(await self.client.get(path, reuse_response=reuse_response), ApplicationCommand, GuildCommand)
+        return self._entities(await self.client.get(path, reuse_response=reuse_response), GuildCommand)
 
     async def overwrite(self, params: Iterable[ApplicationCommandParams]) -> Generator[GuildCommand] | NetworkError:
         """PUT /applications/{application_id}/guilds/{guild_id}/commands - replace the guild's commands with ``params``.
@@ -297,4 +297,4 @@ class GuildCommandStore(Store):
         if is_network_error(path):
             return path
         body = [command.to_json() for command in params]
-        return self._entities(await self.client.put(path, json=body), ApplicationCommand, GuildCommand)
+        return self._entities(await self.client.put(path, json=body), GuildCommand)

@@ -193,9 +193,10 @@ https://docs.discord.com/developers/resources/entitlement#entitlement-object.
 Pydantic v2 models for the Discord v10 Guild object and its related structures.
 
 - exports: DefaultMessageNotificationLevel, Emoji, ExplicitContentFilterLevel, Guild, GuildFeature, GuildMember,
-  GuildMemberFlags, IncidentsData, MFALevel, MemberParams, NSFWLevel, PartialGuild, PremiumTier, Role, RoleColors,
-  RoleTags, Sticker, StickerFormatType, StickerType, SystemChannelFlags, VerificationLevel, WelcomeScreen,
-  WelcomeScreenChannel
+  GuildMemberFlags, GuildScheduledEventParams, IncidentsData, MFALevel, MemberParams, NSFWLevel, PartialGuild,
+  PremiumTier, Role, RoleColors, RoleTags, ScheduledEvent, ScheduledEventEntityType, ScheduledEventMetadata,
+  ScheduledEventParams, ScheduledEventPrivacyLevel, ScheduledEventStatus, Sticker, StickerFormatType, StickerType,
+  SystemChannelFlags, VerificationLevel, WelcomeScreen, WelcomeScreenChannel
 
 ## `wd_discord.resources.guild.emoji` — `wd-discord/src/wd_discord/resources/guild/emoji.py`
 Discord emoji model.
@@ -344,6 +345,53 @@ https://docs.discord.com/developers/topics/permissions#role-object.
   unicode_emoji: str | None, position: int, permissions: PermissionsField, managed: bool, mentionable: bool, tags:
   RoleTags | None, flags: int, version: int | None
 
+## `wd_discord.resources.guild.scheduled_event` — `wd-discord/src/wd_discord/resources/guild/scheduled_event.py`
+Guild scheduled events and their request bodies (https://docs.discord.com/developers/resources/guild-scheduled-event).
+
+- module names: MAX_EVENT_NAME_LENGTH, MAX_EVENT_DESCRIPTION_LENGTH, MAX_EVENT_LOCATION_LENGTH
+
+### `class ScheduledEventPrivacyLevel(OpenIntEnum)`
+Who can see a scheduled event.
+
+- attributes: GUILD_ONLY
+
+### `class ScheduledEventEntityType(OpenIntEnum)`
+Where a scheduled event takes place.
+
+- attributes: STAGE_INSTANCE, VOICE, EXTERNAL
+
+### `class ScheduledEventStatus(OpenIntEnum)`
+Where a scheduled event is in its life.
+
+- attributes: SCHEDULED, ACTIVE, COMPLETED, CANCELED
+
+### `class ScheduledEventMetadata(DiscordModel)`
+https://docs.discord.com/developers/resources/guild-scheduled-event#guild-scheduled-event-object-guild-scheduled-event-entity-metadata.
+
+- fields: location: str | None
+
+### `class ScheduledEvent(DiscordModel)`
+https://docs.discord.com/developers/resources/guild-scheduled-event#guild-scheduled-event-object.
+
+- fields: id: Snowflake, guild_id: Snowflake, channel_id: Snowflake | None, creator_id: Snowflake | None, name: str,
+  description: str | None, scheduled_start_time: datetime, scheduled_end_time: datetime | None, privacy_level:
+  ScheduledEventPrivacyLevel, status: ScheduledEventStatus, entity_type: ScheduledEventEntityType, entity_id: Snowflake
+  | None, entity_metadata: ScheduledEventMetadata | None, creator: User | None, user_count: int | None, image: ImageHash
+  | None
+
+### `class GuildScheduledEventParams(_EventSettings)`
+A new scheduled event; Discord requires its name and start time.
+
+- fields: name: str, scheduled_start_time: datetime, privacy_level: ScheduledEventPrivacyLevel, entity_type:
+  ScheduledEventEntityType
+- `to_json() -> ScheduledEventPayload` — Return the request body: the fields set, the privacy level and the entity type always.
+
+### `class ScheduledEventParams(_EventSettings)`
+The scheduled event settings to change; the rest stay as they are.
+
+- fields: name: str | None, scheduled_start_time: datetime | None, entity_type: ScheduledEventEntityType | None, status:
+  ScheduledEventStatus | None
+
 ## `wd_discord.resources.guild.sticker` — `wd-discord/src/wd_discord/resources/guild/sticker.py`
 Discord sticker models and enums.
 
@@ -447,6 +495,15 @@ User collectibles sub-object.
 https://docs.discord.com/developers/resources/user#collectibles.
 
 - fields: nameplate: NamePlate | None
+
+## `wd_discord.resources.user.connection` — `wd-discord/src/wd_discord/resources/user/connection.py`
+An account a user connected to Discord (https://docs.discord.com/developers/resources/user#connection-object).
+
+### `class Connection(DiscordModel)`
+One item of ``GET /users/@me/connections``; needs the ``connections`` OAuth2 scope.
+
+- fields: id: str, name: str, type: str, revoked: bool, verified: bool, friend_sync: bool, show_activity: bool,
+  two_way_link: bool, visibility: int
 
 ## `wd_discord.resources.user.profile` — `wd-discord/src/wd_discord/resources/user/profile.py`
 User profile sub-objects: avatar decoration and nameplate collectibles.

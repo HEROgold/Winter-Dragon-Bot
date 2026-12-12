@@ -12,14 +12,12 @@ lazy from wd_discord.entities.message import Message, PartialMessage
 lazy from wd_discord.entities.role import BaseRole, PartialRole
 lazy from wd_discord.entities.user import PartialUser, User
 lazy from wd_discord.files import request_body
-lazy from wd_discord.gateway.events import Message as MessageModel
+lazy from wd_discord.limits import MAX_MESSAGES_PER_PAGE
 lazy from wd_discord.permissions import Permissions
 lazy from wd_discord.resources.channel import Channel as ChannelModel
 lazy from wd_discord.resources.channel import OverwriteParams, OverwriteType
 lazy from wd_discord.resources.channel import PermissionOverwrite as PermissionOverwriteModel
 lazy from wd_discord.resources.channel import ThreadMember as ThreadMemberModel
-lazy from wd_discord.limits import MAX_MESSAGES_PER_PAGE
-lazy from wd_discord.resources.invite import Invite as InviteModel
 lazy from wd_discord.responses import message_data
 lazy from wd_discord.snowflake import Snowflake
 
@@ -74,7 +72,7 @@ class BaseChannel(ClientBound):
 
         Doesn't write to the client's gateway :class:`~wd_discord.cache.StateCache`.
         """
-        return self._entity(await self.client.get(t"/channels/{self.id}", reuse_response=reuse_response), ChannelModel, Channel)
+        return self._entity(await self.client.get(t"/channels/{self.id}", reuse_response=reuse_response), Channel)
 
     def message(self, message_id: SnowflakeLike) -> PartialMessage:
         """Return a handle on the message ``message_id`` in this channel, without fetching it."""
@@ -102,7 +100,6 @@ class BaseChannel(ClientBound):
                 params[key] = str(message.id)
         return self._entities(
             await self.client.get(t"/channels/{self.id}/messages", params=params, reuse_response=reuse_response),
-            MessageModel,
             Message,
         )
 
@@ -121,7 +118,7 @@ class BaseChannel(ClientBound):
         """
         payload = message_data(content=content, embeds=embeds, components=components, files=files)
         result = await self.client.post(t"/channels/{self.id}/messages", **request_body(payload, files))
-        return self._entity(result, MessageModel, Message)
+        return self._entity(result, Message)
 
     async def delete_messages(
         self,
@@ -154,16 +151,14 @@ class BaseChannel(ClientBound):
         Defaults to a single-use 24-hour invite, meant for handing to one specific person.
         """
         payload: JsonPayload = {"max_age": max_age, "max_uses": max_uses, "temporary": temporary, "unique": unique}
-        return self._entity(await self.client.post(t"/channels/{self.id}/invites", json=payload), InviteModel, Invite)
+        return self._entity(await self.client.post(t"/channels/{self.id}/invites", json=payload), Invite)
 
     async def fetch_invites(self, *, reuse_response: bool = False) -> Generator[Invite] | NetworkError:
         """GET /channels/{channel_id}/invites - the channel's open invites; needs MANAGE_CHANNELS.
 
         Doesn't write to the client's gateway :class:`~wd_discord.cache.StateCache`.
         """
-        return self._entities(
-            await self.client.get(t"/channels/{self.id}/invites", reuse_response=reuse_response), InviteModel, Invite
-        )
+        return self._entities(await self.client.get(t"/channels/{self.id}/invites", reuse_response=reuse_response), Invite)
 
     async def edit(self, params: ChannelParams, *, reason: Reason = None) -> Channel | NetworkError:
         """PATCH /channels/{channel_id} - change the settings set in ``params``; needs MANAGE_CHANNELS.
@@ -171,18 +166,14 @@ class BaseChannel(ClientBound):
         Renaming a channel is rate limited to twice per 10 minutes.
         """
         result = await self.client.patch(t"/channels/{self.id}", json=params.to_json(), headers=reason_headers(reason))
-        return self._entity(result, ChannelModel, Channel)
+        return self._entity(result, Channel)
 
     async def delete(self, *, reason: Reason = None) -> Channel | NetworkError:
         """DELETE /channels/{channel_id} - delete the channel, or close a DM; returns the deleted channel.
 
         Deleting a category leaves its channels in place, outside any category.
         """
-        return self._entity(
-            await self.client.delete(t"/channels/{self.id}", headers=reason_headers(reason)),
-            ChannelModel,
-            Channel,
-        )
+        return self._entity(await self.client.delete(t"/channels/{self.id}", headers=reason_headers(reason)), Channel)
 
     async def set_permissions(
         self,

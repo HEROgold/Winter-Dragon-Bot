@@ -159,3 +159,80 @@ Drop the Incremental game's tables.
 - module names: revision: str, down_revision: str | None, branch_labels: str | None, depends_on: str | None
 - `upgrade() -> None` — Apply this revision.
 - `downgrade() -> None` — Undo this revision.
+
+## `winter_dragon.migrations.versions.2026_12_03_d4fbb0e37420_entity_model_type` — `src/winter_dragon/migrations/versions/2026_12_03_d4fbb0e37420_entity_model_type.py`
+entity model type.
+
+- module names: revision: str, down_revision: str | None, branch_labels: str | None, depends_on: str | None
+- `upgrade() -> None` — Apply this revision.
+- `downgrade() -> None` — Undo this revision.
+
+## `winter_dragon.migrations.versions.2026_12_08_01c572f18ce8_feat_clash_follow_clash_teams_in_the_cli_` — `src/winter_dragon/migrations/versions/2026_12_08_01c572f18ce8_feat_clash_follow_clash_teams_in_the_cli_.py`
+feat(clash): follow Clash teams in the client and remind captains before lock-in (#571).
+
+- module names: revision: str, down_revision: str | None, branch_labels: str | None, depends_on: str | None
+- `upgrade() -> None` — Apply this revision.
+- `downgrade() -> None` — Undo this revision.
+
+## `winter_dragon.migrations.versions.2026_12_08_13a994f9a06f_feat_clash_clash_schedule_lists_the_seas_` — `src/winter_dragon/migrations/versions/2026_12_08_13a994f9a06f_feat_clash_clash_schedule_lists_the_seas_.py`
+feat(clash): /clash schedule lists the season and organisers can skip a Clash (#567).
+
+- module names: revision: str, down_revision: str | None, branch_labels: str | None, depends_on: str | None
+- `upgrade() -> None` — Apply this revision.
+- `downgrade() -> None` — Undo this revision.
+
+## `winter_dragon.migrations.versions.2026_12_08_2d9e21619571_feat_clash_clash_pool_bench_and_the_auto_` — `src/winter_dragon/migrations/versions/2026_12_08_2d9e21619571_feat_clash_clash_pool_bench_and_the_auto_.py`
+feat(clash): clash pool, bench and the automatic draw (#569).
+
+- module names: revision: str, down_revision: str | None, branch_labels: str | None, depends_on: str | None
+- `upgrade() -> None` — Apply this revision.
+- `downgrade() -> None` — Undo this revision.
+
+## `winter_dragon.migrations.versions.2026_12_08_2f430ad20d48_feat_clash_post_each_clash_and_make_its_` — `src/winter_dragon/migrations/versions/2026_12_08_2f430ad20d48_feat_clash_post_each_clash_and_make_its_.py`
+feat(clash): post each Clash and make its Discord events (#566).
+
+- module names: revision: str, down_revision: str | None, branch_labels: str | None, depends_on: str | None
+- `upgrade() -> None` — Apply this revision.
+- `downgrade() -> None` — Undo this revision.
+
+## `winter_dragon.migrations.versions.2026_12_08_7065c6b82ed7_feat_clash_registration_board_where_capt_` — `src/winter_dragon/migrations/versions/2026_12_08_7065c6b82ed7_feat_clash_registration_board_where_capt_.py`
+feat(clash): registration board where captains enter teams and members confirm each day (#568).
+
+- module names: revision: str, down_revision: str | None, branch_labels: str | None, depends_on: str | None
+- `upgrade() -> None` — Apply this revision.
+- `downgrade() -> None` — Undo this revision.
+
+## `winter_dragon.migrations.versions.2026_12_08_9ac8047727fa_feat_clash_clash_setup_settings_panel_56_` — `src/winter_dragon/migrations/versions/2026_12_08_9ac8047727fa_feat_clash_clash_setup_settings_panel_56_.py`
+feat(clash): /clash setup settings panel (#565).
+
+- module names: revision: str, down_revision: str | None, branch_labels: str | None, depends_on: str | None
+- `upgrade() -> None` — Apply this revision.
+- `downgrade() -> None` — Undo this revision.
+
+## `winter_dragon.migrations.versions.2026_12_08_c2843a8d99e2_feat_clash_rebuild_riot_brackets_as_tour_` — `src/winter_dragon/migrations/versions/2026_12_08_c2843a8d99e2_feat_clash_rebuild_riot_brackets_as_tour_.py`
+feat(clash): rebuild Riot brackets as tournaments and show results (#572).
+
+- module names: revision: str, down_revision: str | None, branch_labels: str | None, depends_on: str | None
+- `upgrade() -> None` — Apply this revision.
+- `downgrade() -> None` — Undo this revision.
+
+## `winter_dragon.migrations.versions.2026_12_08_c43e29f85f59_feat_clash_pair_results_from_games_membe_` — `src/winter_dragon/migrations/versions/2026_12_08_c43e29f85f59_feat_clash_pair_results_from_games_membe_.py`
+feat(clash): pair results from games members played together (#573).
+
+- module names: revision: str, down_revision: str | None, branch_labels: str | None, depends_on: str | None
+- `upgrade() -> None` — Apply this revision.
+- `downgrade() -> None` — Undo this revision.
+
+## `winter_dragon.migrations.versions.2026_12_08_e4d36c3f55ff_feat_clash_placement_prefers_pair_result_` — `src/winter_dragon/migrations/versions/2026_12_08_e4d36c3f55ff_feat_clash_placement_prefers_pair_result_.py`
+feat(clash): placement prefers pair results and official rank (#574).
+
+- module names: revision: str, down_revision: str | None, branch_labels: str | None, depends_on: str | None
+- `upgrade() -> None` — Apply this revision.
+- `downgrade() -> None` — Undo this revision.
+
+## `winter_dragon.migrations.versions.2026_12_08_fb6f101d4b78_feat_clash_organiser_approval_and_captai_` — `src/winter_dragon/migrations/versions/2026_12_08_fb6f101d4b78_feat_clash_organiser_approval_and_captai_.py`
+feat(clash): organiser approval and captains pick placement (#570).
+
+- module names: revision: str, down_revision: str | None, branch_labels: str | None, depends_on: str | None
+- `upgrade() -> None` — Apply this revision.
+- `downgrade() -> None` — Undo this revision.

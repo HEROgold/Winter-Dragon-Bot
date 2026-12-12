@@ -3,6 +3,7 @@
 lazy from typing import TYPE_CHECKING, Protocol
 
 lazy import pytest
+lazy from wd_bot.testing import detached_cog
 lazy from wd_db.testing import sqlite_engine
 lazy from wd_discord import CommandInteraction, ComponentInteraction, ModalSubmitInteraction
 lazy from wd_discord.components import ComponentType
@@ -13,7 +14,8 @@ lazy from wd_discord.gateway.events import ModalSubmitInteraction as ModalSubmit
 lazy from wd_discord.permissions import Permissions
 lazy from wd_discord.resources.guild import GuildMember
 lazy from wd_discord.resources.user import User
-lazy from wd_discord.testing import RecordingClient, message_json, user_json
+lazy from wd_discord.snowflake import Snowflake
+lazy from wd_discord.testing import RecordingClient, member_json, message_json, user_json
 
 
 if TYPE_CHECKING:
@@ -49,6 +51,7 @@ class InteractionFactory(Protocol):
         channel_id: int | None = None,
         permissions: Permissions | None = None,
         app_permissions: Permissions | None = None,
+        roles: Sequence[int] = (),
     ) -> CommandInteraction:
         """Build the interaction."""
         ...
@@ -88,11 +91,14 @@ def _sender(
     guild_id: int | None,
     channel_id: int | None,
     permissions: Permissions | None,
+    roles: Sequence[int] = (),
 ) -> dict[str, object]:
     """Return who sent an interaction from where, as Discord does: from a guild, the user comes inside ``member``."""
     if guild_id is None and permissions is None:
         return {"user": user, "channel_id": channel_id}
-    member = GuildMember(user=user, roles=[], joined_at=None, deaf=False, mute=False, permissions=permissions)
+    member = GuildMember(
+        user=user, roles=[Snowflake(role) for role in roles], joined_at=None, deaf=False, mute=False, permissions=permissions
+    )
     channel = channel_id if channel_id is not None else DEFAULT_CHANNEL_ID
     return {"member": member, "guild_id": DEFAULT_GUILD_ID if guild_id is None else guild_id, "channel_id": channel}
 
@@ -102,7 +108,7 @@ def make_interaction(discord_client: RecordingClient) -> InteractionFactory:
     """Return a builder for a ``/name`` interaction with the given options, invoked by ``user``, bound to ``discord_client``.
 
     ``guild_id`` and ``channel_id`` say where it was sent from; by default, nowhere in particular. From a guild,
-    ``user`` is a member holding ``permissions``; ``app_permissions`` are the bot's in that channel.
+    ``user`` is a member holding ``permissions`` and ``roles``; ``app_permissions`` are the bot's in that channel.
     """
 
     def build(  # noqa: PLR0913 - one keyword per interaction field a test may set
@@ -115,6 +121,7 @@ def make_interaction(discord_client: RecordingClient) -> InteractionFactory:
         channel_id: int | None = None,
         permissions: Permissions | None = None,
         app_permissions: Permissions | None = None,
+        roles: Sequence[int] = (),
     ) -> CommandInteraction:
         model = CommandInteractionModel(
             id="1",
@@ -122,7 +129,7 @@ def make_interaction(discord_client: RecordingClient) -> InteractionFactory:
             type=InteractionType.APPLICATION_COMMAND,
             token="tok",  # noqa: S106
             version=1,
-            **_sender(user, guild_id, channel_id, permissions),
+            **_sender(user, guild_id, channel_id, permissions, roles),
             app_permissions=app_permissions,
             data=InteractionData(id="10", name=name, type=1, options=list(options), resolved=resolved),
         )
@@ -142,6 +149,7 @@ class ComponentInteractionFactory(Protocol):
         guild_id: int | None = None,
         permissions: Permissions | None = None,
         values: Sequence[str] | None = None,
+        roles: Sequence[int] = (),
     ) -> ComponentInteraction:
         """Build the interaction."""
         ...
@@ -162,6 +170,7 @@ def make_component_interaction(discord_client: RecordingClient) -> ComponentInte
         guild_id: int | None = None,
         permissions: Permissions | None = None,
         values: Sequence[str] | None = None,
+        roles: Sequence[int] = (),
     ) -> ComponentInteraction:
         data = (
             MessageComponentData(custom_id=custom_id, component_type=ComponentType.USER_SELECT, values=list(values))
@@ -174,7 +183,7 @@ def make_component_interaction(discord_client: RecordingClient) -> ComponentInte
             type=InteractionType.MESSAGE_COMPONENT,
             token="tok",  # noqa: S106
             version=1,
-            **_sender(user, guild_id, None, permissions),
+            **_sender(user, guild_id, None, permissions, roles),
             data=data,
             message=message_json(id="11"),
         )
@@ -194,6 +203,7 @@ class ModalSubmitFactory(Protocol):
         user: User | None = ...,
         guild_id: int | None = None,
         channel_id: int | None = None,
+        permissions: Permissions | None = None,
     ) -> ModalSubmitInteraction:
         """Build the interaction."""
         ...
@@ -201,7 +211,10 @@ class ModalSubmitFactory(Protocol):
 
 @pytest.fixture
 def make_modal_submit(discord_client: RecordingClient) -> ModalSubmitFactory:
-    """Return a builder for the submit of the modal ``custom_id`` with one text input per ``values`` entry."""
+    """Return a builder for the submit of the modal ``custom_id`` with one text input per ``values`` entry.
+
+    From a guild, ``user`` is a member holding ``permissions``.
+    """
 
     def build(
         custom_id: str,
@@ -210,6 +223,7 @@ def make_modal_submit(discord_client: RecordingClient) -> ModalSubmitFactory:
         user: User | None = ASKER,
         guild_id: int | None = None,
         channel_id: int | None = None,
+        permissions: Permissions | None = None,
     ) -> ModalSubmitInteraction:
         inputs = [{"type": 18, "component": {"type": 4, "custom_id": name, "value": value}} for name, value in values.items()]
         model = ModalSubmitInteractionModel(
@@ -218,9 +232,53 @@ def make_modal_submit(discord_client: RecordingClient) -> ModalSubmitFactory:
             type=InteractionType.MODAL_SUBMIT,
             token="tok",  # noqa: S106
             version=1,
-            **_sender(user, guild_id, channel_id, None),
+            **_sender(user, guild_id, channel_id, permissions),
             data=ModalSubmitData(custom_id=custom_id, components=inputs),
         )
         return ModalSubmitInteraction(discord_client, model)
 
     return build
+
+
+@pytest.fixture
+def clash_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fix the clock of the Clash registration cog at :data:`~winter_dragon.cogs.clash.testing.NOW`."""
+    from winter_dragon.cogs.clash import registration_cog  # noqa: PLC0415
+    from winter_dragon.cogs.clash.testing import NOW  # noqa: PLC0415
+
+    monkeypatch.setattr(registration_cog, "utc_now", lambda: NOW)
+
+
+@pytest.fixture
+def clash_discord(discord_client: RecordingClient) -> RecordingClient:
+    """Return the client interactions are bound to, answering what a Clash board asks Discord."""
+    from winter_dragon.cogs.clash.testing import BOARD_MESSAGE, CAPTAIN, CHANNEL, GUILD, SECOND, THIRD  # noqa: PLC0415
+
+    for member in (CAPTAIN, SECOND, THIRD):
+        discord_client.reply("GET", f"/guilds/{GUILD}/members/{member}", member_json())
+    discord_client.reply(
+        "POST",
+        f"/channels/{CHANNEL}/messages",
+        message_json(id=str(BOARD_MESSAGE), channel_id=str(CHANNEL)),
+    )
+    discord_client.reply("PATCH", f"/channels/{CHANNEL}/messages/{BOARD_MESSAGE}", message_json(id=str(BOARD_MESSAGE)))
+    return discord_client
+
+
+@pytest.fixture
+def registrations(engine: Engine, clash_discord: RecordingClient, clash_clock: None) -> object:
+    """Return the Clash registration cog, on a clock fixed at the test Clash's week."""
+    from winter_dragon.cogs.clash.registration_cog import ClashRegistrations  # noqa: PLC0415
+
+    return detached_cog(ClashRegistrations, engine=engine, client=clash_discord)
+
+
+@pytest.fixture
+def clash_days(engine: Engine) -> tuple[int, int]:
+    """Store the test Clash with a linked captain and registration on; return the IDs of its two days."""
+    from winter_dragon.cogs.clash.testing import CAPTAIN, enable, link, store_world_days  # noqa: PLC0415
+
+    first, second = store_world_days(engine)
+    link(engine, CAPTAIN)
+    enable(engine)
+    return first, second

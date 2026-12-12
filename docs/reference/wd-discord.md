@@ -7,18 +7,18 @@ Public names only — open the file when you need a body. Index: [API reference]
 
 ## `wd_discord` — `wd-discord/src/wd_discord/__init__.py`
 
-- exports: URLS, AnyGuildInteraction, AnyInteraction, ActivityType, ApiResponseError, Application, AuditLogReason,
+- exports: URLS, ActivityType, AnyGuildInteraction, AnyInteraction, ApiResponseError, Application, AuditLogReason,
   AutocompleteInteraction, BoundEvent, Channel, ChannelPinsUpdate, ChannelType, Client, Color, CommandInteraction,
   ComponentInteraction, CurrentUser, DiscordModel, Embed, EmbedField, Emoji, Entitlement, EventName, Gateway,
   GatewayActivity, GatewayBotInfo, GatewayGuild, GlobalCommand, Guild, GuildCommand, GuildCommandInteraction,
   GuildComponentInteraction, GuildCreate, GuildDelete, GuildEmojisUpdate, GuildStickersUpdate, Interaction, Invite,
   Member, MemberRemove, MembersChunk, Message, MessageDelete, MessageDeleteBulk, ModalSubmitInteraction, NetworkError,
   PartialChannel, PartialEmoji, PartialGlobalCommand, PartialGuild, PartialGuildCommand, PartialMember, PartialMessage,
-  PartialRole, PartialUser, PermissionOverwrite, Permissions, Presence, RawEvent, ReactionAdd, ReactionRemove,
-  ReactionRemoveAll, ReactionRemoveEmoji, Ready, Resolved, Role, Sentry, ShardManager, Snowflake, Status, Sticker, Team,
-  TeamMember, ThreadCreate, ThreadDelete, ThreadListSync, ThreadMember, ThreadMembersUpdate, Token, TokenType,
-  TypingStart, UnknownInteraction, User, VoiceChannelStartTimeUpdate, VoiceChannelStatusUpdate, VoiceState, bind,
-  is_gone, is_network_error, narrow_to_guild
+  PartialRole, PartialScheduledEvent, PartialUser, PermissionOverwrite, Permissions, Presence, RawEvent, ReactionAdd,
+  ReactionRemove, ReactionRemoveAll, ReactionRemoveEmoji, Ready, Resolved, Role, ScheduledEvent, Sentry, ShardManager,
+  Snowflake, Status, Sticker, Team, TeamMember, ThreadCreate, ThreadDelete, ThreadListSync, ThreadMember,
+  ThreadMembersUpdate, Token, TokenType, TypingStart, UnknownInteraction, User, VoiceChannelStartTimeUpdate,
+  VoiceChannelStatusUpdate, VoiceState, bind, is_gone, is_network_error, narrow_to_guild
 
 ## `wd_discord.audit` — `wd-discord/src/wd_discord/audit.py`
 Audit-log reasons (https://docs.discord.com/developers/resources/audit-log#audit-log-entry-object).
@@ -136,7 +136,7 @@ Message components (https://docs.discord.com/developers/components/reference).
 - `type CustomId = str`
 - `type SelectText = str`
 - `type MessageComponent = ActionRow | TextDisplay | Section | MediaGallery | Separator | FileDisplay | Container`
-- `type AnyComponent = MessageComponent | Button | UserSelect | StringSelect | Thumbnail`
+- `type AnyComponent = MessageComponent | Button | UserSelect | StringSelect | RoleSelect | ChannelSelect | Thumbnail`
 - `is_layout(components: Sequence[MessageComponent]) -> bool` — Return whether ``components`` need the components v2 flag: any top-level component that isn't an action row.
 - `walk(components: Sequence[AnyComponent]) -> Generator[AnyComponent]` — Yield every component in ``components``, each followed by the ones nested inside it.
 - `components_payload(components: Sequence[MessageComponent]) -> list[MessageComponent]` — Return the ``components`` JSON for a message, checking the message-wide limits.
@@ -167,6 +167,32 @@ A menu picking users; must sit alone inside an :class:`ActionRow`.
   None, max_values: int | None, disabled: bool
 - attributes: model_config
 
+### `class SelectDefaultType(StrEnum)`
+What a default value of a role or channel select names.
+
+- attributes: ROLE, CHANNEL
+
+### `class SelectDefault(BaseModel)`
+A role or channel a select menu shows as chosen when it appears.
+
+- fields: id: Snowflake, type: SelectDefaultType
+- attributes: model_config
+
+### `class RoleSelect(BaseModel)`
+A menu picking roles; must sit alone inside an :class:`ActionRow`.
+
+- fields: type: Literal[ComponentType.ROLE_SELECT], custom_id: CustomId, placeholder: str | None, default_values:
+  list[SelectDefault] | None, min_values: int | None, max_values: int | None, disabled: bool
+- attributes: model_config
+
+### `class ChannelSelect(BaseModel)`
+A menu picking channels; must sit alone inside an :class:`ActionRow`.
+
+- fields: type: Literal[ComponentType.CHANNEL_SELECT], custom_id: CustomId, channel_types: list[ChannelType] | None,
+  placeholder: str | None, default_values: list[SelectDefault] | None, min_values: int | None, max_values: int | None,
+  disabled: bool
+- attributes: model_config
+
 ### `class SelectOption(BaseModel)`
 One choice of a :class:`StringSelect`.
 
@@ -184,7 +210,8 @@ A menu of developer-defined options; must sit alone inside an :class:`ActionRow`
 ### `class ActionRow(BaseModel)`
 A row of up to 5 buttons, or one select menu.
 
-- fields: type: Literal[ComponentType.ACTION_ROW], components: list[Button | UserSelect | StringSelect]
+- fields: type: Literal[ComponentType.ACTION_ROW], components: list[Button | UserSelect | StringSelect | RoleSelect |
+  ChannelSelect]
 - attributes: model_config
 
 ### `class UnfurledMediaItem(BaseModel)`
@@ -468,7 +495,7 @@ OAuth2: scopes, and the authorization code grant's exchange and revoke (https://
 ### `class OAuthScopes(StrEnum)`
 OAuth2 Scopes for the User Object.
 
-- attributes: IDENTIFY, EMAIL, GUILDS, PREMIUM
+- attributes: IDENTIFY, CONNECTIONS, EMAIL, GUILDS, PREMIUM
 
 ### `class AccessToken(DiscordModel)`
 The token response of the code grant (https://docs.discord.com/developers/topics/oauth2#authorization-code-grant-access-token-response).
@@ -522,6 +549,12 @@ The attributes of a guild member to change; ``None`` clears what Discord lets cl
 - fields: nick: str | None, roles: list[str] | None, mute: bool | None, deaf: bool | None, channel_id: str | None,
   communication_disabled_until: str | None, flags: int | None
 
+### `class ScheduledEventPayload(TypedDict, total=False)`
+The settings of a guild scheduled event to create or change.
+
+- fields: name: str, description: str | None, scheduled_start_time: str, scheduled_end_time: str | None, privacy_level:
+  int, entity_type: int, channel_id: str | None, entity_metadata: dict[str, str] | None, status: int
+
 ### `class ChannelPayload(TypedDict, total=False)`
 The settings of a guild channel to create or change.
 
@@ -532,9 +565,9 @@ The settings of a guild channel to create or change.
 The keyword arguments accepted by :meth:`Client.request` and its convenience methods.
 
 - fields: content: RequestContent, data: RequestData, files: RequestFiles, json: JsonPayload | MessageData |
-  ChannelPayload | MemberPayload | OverwritePayload | list[JsonPayload], params: QueryParamTypes, headers: HeaderTypes,
-  cookies: CookieTypes, auth: AuthTypes | UseClientDefault, follow_redirects: bool | UseClientDefault, timeout:
-  TimeoutTypes | UseClientDefault, extensions: RequestExtensions
+  ChannelPayload | MemberPayload | ScheduledEventPayload | OverwritePayload | list[JsonPayload], params:
+  QueryParamTypes, headers: HeaderTypes, cookies: CookieTypes, auth: AuthTypes | UseClientDefault, follow_redirects:
+  bool | UseClientDefault, timeout: TimeoutTypes | UseClientDefault, extensions: RequestExtensions
 
 ## `wd_discord.permission_solver` — `wd-discord/src/wd_discord/permission_solver.py`
 Work out what a member may do in a guild or one of its channels, the way Discord does.

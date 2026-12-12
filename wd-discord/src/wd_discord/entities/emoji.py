@@ -4,8 +4,7 @@ from dataclasses import dataclass
 lazy from typing import TYPE_CHECKING
 
 lazy from wd_discord.audit import reason_headers
-lazy from wd_discord.client import is_network_error
-lazy from wd_discord.entities.base import Entity, no_content, parse
+lazy from wd_discord.entities.base import Entity, no_content
 lazy from wd_discord.entities.guild import PartialGuild
 lazy from wd_discord.entities.role import PartialRole
 lazy from wd_discord.entities.user import User
@@ -76,8 +75,7 @@ class Emoji(Entity[EmojiModel]):
         Doesn't write to the client's gateway :class:`~wd_discord.cache.StateCache`.
         """
         result = await self.client.get(t"/guilds/{self.guild_id}/emojis/{self.id}", reuse_response=reuse_response)
-        parsed = parse(result, EmojiModel)
-        return parsed if is_network_error(parsed) else Emoji(self.client, parsed, self.guild_id)
+        return self._entity(result, Emoji, self.guild_id)
 
     async def delete(self, *, reason: Reason = None) -> NetworkError | None:
         """DELETE /guilds/{guild_id}/emojis/{emoji_id}; needs MANAGE_GUILD_EXPRESSIONS."""
@@ -137,7 +135,7 @@ class Sticker(Entity[StickerModel]):
 
         Doesn't write to the client's gateway :class:`~wd_discord.cache.StateCache`.
         """
-        return self._entity(await self.client.get(t"/stickers/{self.id}", reuse_response=reuse_response), StickerModel, Sticker)
+        return self._entity(await self.client.get(t"/stickers/{self.id}", reuse_response=reuse_response), Sticker)
 
     async def delete(self, *, reason: Reason = None) -> NetworkError | None:
         """DELETE /guilds/{guild_id}/stickers/{sticker_id} - delete a guild sticker; needs MANAGE_GUILD_EXPRESSIONS.

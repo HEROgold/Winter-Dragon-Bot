@@ -80,12 +80,14 @@ Every method returns `T | NetworkError` and never raises on API/network failure;
 `is_network_error`/`NetworkError` from `wd_discord`. Everything holding a client inherits `ClientBound`
 from [entities/base.py](../../../wd-discord/src/wd_discord/entities/base.py), whose `_entity` /
 `_entities` helpers do the check-validate-wrap step (`parse` and `no_content` cover model-only and
-empty responses):
+empty responses). They take only the entity class: an entity names its model once, as the type argument
+of its `Entity[...]` base, and `Entity.model_type` reads it from there (subclasses inherit it). Arguments
+after the entity follow the model in its constructor (`self._entity(result, Role, self.guild_id)`):
 
 ```python
 async def fetch(self) -> User | NetworkError:
     """GET /users/{user_id}."""
-    return self._entity(await self.client.get(t"/users/{self.id}"), UserModel, User)
+    return self._entity(await self.client.get(t"/users/{self.id}"), User)
 ```
 
 Routes are t-strings, never f-strings: [route.py](../../../wd-discord/src/wd_discord/route.py) `Route`

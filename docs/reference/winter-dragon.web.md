@@ -36,7 +36,7 @@ A page that needs a signed-in account was opened without one.
 The dashboard's FastAPI app: its pages, the session cookie they share, and where a page that needs sign-in sends you.
 
 - module names: SESSION_COOKIE
-- `create_app(*, bind: Engine, session_secret: str, session_lifetime: timedelta=timedelta(days=14), https_only: bool=False, lookup: DiscordLookup | None=None) -> FastAPI` — Return the dashboard on the database ``bind``, its session cookie signed with ``session_secret``.
+- `create_app(*, bind: Engine, session_secret: str, session_lifetime: timedelta=timedelta(days=14), https_only: bool=False, lookup: DiscordLookup | None=None, riot: RiotApi | None=None) -> FastAPI` — Return the dashboard on the database ``bind``, its session cookie signed with ``session_secret``.
 
 ## `winter_dragon.web.auth` — `src/winter_dragon/web/auth.py`
 Signing in with Discord and out again; the callback sets the HttpOnly session cookie, never a token.
@@ -125,15 +125,23 @@ The bot's REST client, and the names it has fetched; open it with ``async with``
 ## `winter_dragon.web.discord_oauth` — `src/winter_dragon/web/discord_oauth.py`
 Signing in with Discord: the OAuth2 authorization code grant, used only to learn who is signing in.
 
-- module names: CALLBACK_PATH, SCOPES, logger
-- `redirect_uri() -> URL` — Return the callback URL Discord redirects to, under :attr:`DashboardSettings.public_url`.
+- module names: CALLBACK_PATH, SCOPES, CONNECTIONS_SCOPES, logger
+- `callback_url(path: str) -> URL` — Return the callback URL at ``path`` under :attr:`DashboardSettings.public_url`.
+- `redirect_uri() -> URL` — Return the sign-in callback URL Discord redirects to.
 - `authorization_url(state: str, *, silent: bool=True) -> URL` — Return the Discord page asking the user to sign in, which sends ``state`` back to the callback.
+- `connections_authorization_url(state: str, path: str) -> URL` — Return the Discord page asking the member to share their connections, which sends ``state`` back to ``path``.
+- `async read_connections(code: str, path: str) -> Connected | None` — Return who authorized ``code`` at the callback ``path``, and the accounts they connected; ``None`` on refusal.
 - `async signed_in_user(code: str) -> Granted | None` — Return the Discord user who authorized the dashboard with ``code``, and their guilds; ``None`` when Discord refused it.
 
 ### `@dataclass class Granted`
 What signing in learned: the member, and every guild they are in (empty if Discord wouldn't say).
 
 - fields: user: User, guild_ids: frozenset[Snowflake]
+
+### `@dataclass class Connected`
+What reading a member's connections learned: who granted it, and the accounts they connected to Discord.
+
+- fields: user_id: Snowflake, connections: tuple[UserConnection, ...]
 
 ## `winter_dragon.web.formatting` — `src/winter_dragon/web/formatting.py`
 How the dashboard writes stored values for people: times in their zone, intervals and table names in words.
@@ -286,6 +294,27 @@ The reminders due on one day, under its heading.
 
 - fields: label: str, stops: tuple[ReminderStop, ...]
 
+## `winter_dragon.web.profile_pages.riot` — `src/winter_dragon/web/profile_pages/riot.py`
+The Profile's Riot accounts page: link a Riot account through Discord or an icon challenge, and unlink one.
+
+- module names: router, PATH, SLUG, DISCORD_PATH, CALLBACK_PATH, STATE_KEY, FOUND_KEY, FOUND, CONNECTIONS_HELP, Riot
+- `riot_api(request: Request) -> RiotApi` — Return the Riot API the app was created with; a FastAPI dependency.
+- `@profile_page riot_accounts(context: ProfileContext) -> dict[str, object]` — Return the page's context: the member's linked accounts and open icon challenges.
+- `@router.get to_discord(request: Request, _: SignedIn) -> Response` — Send the member to Discord to share their connections.
+- `@router.get async from_discord(request: Request, account: SignedIn, bind: Database, riot: Riot, code: str | None=None, state: str | None=None, error: str | None=None) -> Response` — Read the Riot connections of the member who granted ``code``, and show the accounts behind them to pick from.
+- `@router.post link_found(request: Request, account: SignedIn, bind: Database, puuid: list[str] | None=None) -> Response` — Link the ticked accounts among those found through Discord; others are ignored.
+- `@router.post async new_challenge(request: Request, account: SignedIn, bind: Database, riot: Riot, riot_id: str='') -> Response` — Open an icon challenge for the account going by the typed Riot ID.
+- `@router.post async check_icon(request: Request, challenge_id: int, account: SignedIn, bind: Database, riot: Riot) -> Response` — Link the challenge's account if it wears the challenge's icon now, or say why not.
+- `@router.post unlink_account(linked_id: int, account: SignedIn, bind: Database) -> Response` — Unlink the member's linked account ``linked_id``; someone else's, or one already gone, is left be.
+- `@router.post choose_collection(choice: str, account: SignedIn, bind: Database) -> Response` — Turn the collection of the member's pair results off (``off``) or on (``on``); any other choice is left be.
+
+### `@dataclass class ChallengeRow`
+One open icon challenge on the page, with its expiry in the visitor's zone.
+
+- fields: challenge: IconChallenge, zone: ZoneInfo
+- `@property expires -> datetime` — When the challenge expires, in the visitor's zone.
+- `@property icon_url -> str` — The picture of the icon to set, from Riot's Data Dragon.
+
 ## `winter_dragon.web.profile_pages.steam` — `src/winter_dragon/web/profile_pages/steam.py`
 The Profile's Steam page: the sales Steam DMs told the member about, newest first, with a total.
 
@@ -344,7 +373,7 @@ One table's worth of what the bot stores about a member: which table, and how ma
 ### `@dataclass class RecordGroup`
 The records of one feature, as the data page groups them.
 
-- fields: name: str, records: tuple[DataRecord, ...]
+- fields: name: str, records: tuple[DataRecord, ...], note: str, link: str
 - `@property summary -> str` — How many rows the feature's tables hold, in words.
 
 ### `@dataclass class RecordRow`
@@ -420,6 +449,13 @@ Rendering the dashboard's templates, as a whole page or as the fragment an htmx 
 - `after_post(request: Request, url: str, fragment: Callable[[], Response]) -> Response` — Answer a form that went through: send a plain browser back to the page ``url``, or render htmx its ``fragment``.
 - `see_other(url: str) -> RedirectResponse` — Redirect a submitted form to the page ``url``, which the browser then loads with a GET.
 - `database(request: Request) -> Engine` — Return the database the app was created on; a FastAPI dependency.
+
+## `winter_dragon.web.riot_deletions` — `src/winter_dragon/web/riot_deletions.py`
+The owners' page for Riot's deletion requests: paste the list of account identifiers Riot sent, and the bot purges them.
+
+- module names: router, PATH
+- `@router.get riot_deletions_page(request: Request, _: BotOwner) -> Response` — Show the form that takes the list of identifiers.
+- `@router.post purge_riot_identifiers(request: Request, _: BotOwner, bind: Database, identifiers: str='') -> Response` — Purge the linked accounts the list names, and show how many matched; the page repeats no identifier.
 
 ## `winter_dragon.web.settings` — `src/winter_dragon/web/settings.py`
 The dashboard's config scope, in ``dashboard.ini``; only the web process defines it, so the bot never asks for it.
