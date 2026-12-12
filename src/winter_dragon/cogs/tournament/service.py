@@ -24,7 +24,7 @@ lazy from winter_dragon.cogs.team.split import split_into_teams
 lazy from winter_dragon.member_hidden import MemberHiddenHook, RemovedRows
 lazy from winter_dragon.stored import stored
 
-lazy from .bracket import BracketSlot, first_round, next_match, round_count, valid_options
+lazy from .bracket import BracketSlot, NextMatch, first_round, slots, valid_options, winner_goes
 lazy from .models import (
     ACTIVE,
     DraftChoice,
@@ -523,10 +523,8 @@ def start(session: Session, tournament: Tournament, rng: Random) -> None:
         msg = "I need at least two teams."
         raise Refused(msg)
     rng.shuffle(teams)
-    rounds = round_count(len(teams))
-    for round_ in range(rounds):
-        for slot in range(2 ** (rounds - round_ - 1)):
-            session.add(TournamentMatch(tournament_id=tournament_id, round=round_, slot=slot))
+    for at in slots(len(teams)):
+        session.add(TournamentMatch(tournament_id=tournament_id, round=at.round, slot=at.slot))
     session.flush()
     for slot, pairing in enumerate(first_round(teams)):
         match = _match_at(session, tournament, BracketSlot(0, slot))
@@ -579,16 +577,25 @@ def _decide(ctx: PhaseContext) -> None:
     session.add(match)
     tournament = stored(session, Tournament, match.tournament_id, "That tournament is gone.")
     entries = entries_of(session, tournament)
-    rounds = round_count(len(entries))
-    if match.round == rounds - 1:
-        tournament.winner_entry_id = winner_id
-        tournament.status = TournamentStatus.FINISHED
-        session.add(tournament)
-        _end_temporary_teams(session, entries)
-        return
-    advance_to = next_match(BracketSlot(match.round, match.slot))
-    following = _match_at(session, tournament, advance_to.at)
-    if advance_to.as_entry_a:
+    goes = winner_goes(BracketSlot(match.round, match.slot), len(entries))
+    if goes is None:
+        _finish(session, tournament, entries, winner_id)
+    else:
+        _seat(session, tournament, goes, winner_id)
+
+
+def _finish(session: Session, tournament: Tournament, entries: Sequence[TournamentEntry], winner_id: int) -> None:
+    """Crown ``winner_id`` the tournament's winner, and end the temporary teams that played it."""
+    tournament.winner_entry_id = winner_id
+    tournament.status = TournamentStatus.FINISHED
+    session.add(tournament)
+    _end_temporary_teams(session, entries)
+
+
+def _seat(session: Session, tournament: Tournament, goes: NextMatch, winner_id: int) -> None:
+    """Put ``winner_id`` in the match it plays next; once both teams are known, that match gets its lineups."""
+    following = _match_at(session, tournament, goes.at)
+    if goes.as_entry_a:
         following.entry_a_id = winner_id
     else:
         following.entry_b_id = winner_id
