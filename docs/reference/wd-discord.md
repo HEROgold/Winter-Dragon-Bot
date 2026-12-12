@@ -136,7 +136,7 @@ Message components (https://docs.discord.com/developers/components/reference).
 - `type CustomId = str`
 - `type SelectText = str`
 - `type MessageComponent = ActionRow | TextDisplay | Section | MediaGallery | Separator | FileDisplay | Container`
-- `type AnyComponent = MessageComponent | Button | UserSelect | StringSelect | Thumbnail`
+- `type AnyComponent = MessageComponent | Button | UserSelect | StringSelect | RoleSelect | ChannelSelect | Thumbnail`
 - `is_layout(components: Sequence[MessageComponent]) -> bool` — Return whether ``components`` need the components v2 flag: any top-level component that isn't an action row.
 - `walk(components: Sequence[AnyComponent]) -> Generator[AnyComponent]` — Yield every component in ``components``, each followed by the ones nested inside it.
 - `components_payload(components: Sequence[MessageComponent]) -> list[MessageComponent]` — Return the ``components`` JSON for a message, checking the message-wide limits.
@@ -167,6 +167,32 @@ A menu picking users; must sit alone inside an :class:`ActionRow`.
   None, max_values: int | None, disabled: bool
 - attributes: model_config
 
+### `class SelectDefaultType(StrEnum)`
+What a default value of a role or channel select names.
+
+- attributes: ROLE, CHANNEL
+
+### `class SelectDefault(BaseModel)`
+A role or channel a select menu shows as chosen when it appears.
+
+- fields: id: Snowflake, type: SelectDefaultType
+- attributes: model_config
+
+### `class RoleSelect(BaseModel)`
+A menu picking roles; must sit alone inside an :class:`ActionRow`.
+
+- fields: type: Literal[ComponentType.ROLE_SELECT], custom_id: CustomId, placeholder: str | None, default_values:
+  list[SelectDefault] | None, min_values: int | None, max_values: int | None, disabled: bool
+- attributes: model_config
+
+### `class ChannelSelect(BaseModel)`
+A menu picking channels; must sit alone inside an :class:`ActionRow`.
+
+- fields: type: Literal[ComponentType.CHANNEL_SELECT], custom_id: CustomId, channel_types: list[ChannelType] | None,
+  placeholder: str | None, default_values: list[SelectDefault] | None, min_values: int | None, max_values: int | None,
+  disabled: bool
+- attributes: model_config
+
 ### `class SelectOption(BaseModel)`
 One choice of a :class:`StringSelect`.
 
@@ -184,7 +210,8 @@ A menu of developer-defined options; must sit alone inside an :class:`ActionRow`
 ### `class ActionRow(BaseModel)`
 A row of up to 5 buttons, or one select menu.
 
-- fields: type: Literal[ComponentType.ACTION_ROW], components: list[Button | UserSelect | StringSelect]
+- fields: type: Literal[ComponentType.ACTION_ROW], components: list[Button | UserSelect | StringSelect | RoleSelect |
+  ChannelSelect]
 - attributes: model_config
 
 ### `class UnfurledMediaItem(BaseModel)`
