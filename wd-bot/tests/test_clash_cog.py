@@ -12,7 +12,7 @@ from wd_discord.snowflake import Snowflake
 from winter_dragon.cogs.clash.cards import Setting
 from winter_dragon.cogs.clash.cog import Clash
 from winter_dragon.cogs.clash.schedule import store_days
-from winter_dragon.cogs.clash.settings import GuildClashSettings, PlacementStrategy, settings_of
+from winter_dragon.cogs.clash.settings import GuildClashSettings, PlacementRule, PlacementStrategy, settings_of
 from winter_dragon.cogs.riot.api import ClashPhase, ClashTournament
 from winter_dragon.cogs.riot.routing import Platform
 from winter_dragon.config import Settings
@@ -69,6 +69,7 @@ SECTIONS = [
     "Organiser role",
     "Ping role",
     "Placement",
+    "Placement rules",
     "Confirmation deadline",
     "Timestamps",
     "Names and banner",
@@ -453,3 +454,34 @@ async def test_the_panel_says_when_no_clash_was_found(
     await Clash.setup.invoke(_cog(engine, discord_client), interaction, [])
 
     assert "No Clash found yet" in _panel_text(discord_client)
+
+
+async def test_the_placement_rules_start_on_and_are_picked_together_from_one_menu(
+    engine: Engine,
+    make_component_interaction: ComponentInteractionFactory,
+    discord_client: RecordingClient,
+) -> None:
+    cog = _cog(engine, discord_client)
+    await Clash.change_button.invoke(
+        cog,
+        make_component_interaction("clash-set:rules", guild_id=GUILD_ID, permissions=MANAGER),
+        ["rules"],
+    )
+    [menu] = [c for c in _nested(_sent(discord_client)["data"]["components"]) if c["type"] == 3]
+    assert [option["value"] for option in menu["options"]] == [rule.value for rule in PlacementRule]
+    assert all(option["default"] for option in menu["options"])
+    assert menu["min_values"] == 0
+
+    pick = make_component_interaction("clash-pick:rules", guild_id=GUILD_ID, permissions=MANAGER, values=["bench_first"])
+    await Clash.pick_menu.invoke(cog, pick, ["rules"])
+
+    stored = _stored(engine)
+    assert (stored.keep_teams, stored.bench_first) == (False, True)
+    text = _panel_text(discord_client)
+    assert "Keep a captain's confirmed members together: Off" in text
+    assert "Place the member benched longest first: On" in text
+
+    clear = make_component_interaction("clash-pick:rules", guild_id=GUILD_ID, permissions=MANAGER, values=[])
+    await Clash.pick_menu.invoke(cog, clear, ["rules"])
+
+    assert (_stored(engine).keep_teams, _stored(engine).bench_first) == (False, False)

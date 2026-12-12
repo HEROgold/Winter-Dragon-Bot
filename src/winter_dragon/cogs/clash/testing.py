@@ -152,3 +152,42 @@ async def entered(
     await posted(cog)
     await click(cog, ClashRegistrations.enter_pick, make, members[0], day, [str(team)])
     return team
+
+
+def seed_history(engine: Engine, user_id: int, *played: bool) -> None:
+    """Give ``user_id`` an earlier Clash week for each of ``played``, oldest first.
+
+    ``True`` is a week they played in a team, ``False`` a week they were in the pool and benched.
+    """
+    from winter_dragon.cogs.clash.pool import ClashDraw, ClashPoolMember  # noqa: PLC0415
+    from winter_dragon.cogs.clash.registration import (  # noqa: PLC0415
+        ClashEntry,
+        ClashEntryPlayer,
+        ClashRegistration,
+        Confirmation,
+    )
+
+    with Session(engine) as session:
+        for index, played_that_week in enumerate(played):
+            start = DAY_ONE - timedelta(days=7 * (len(played) - index))
+            [day] = store_days(session, Platform.EUW1, [tournament(900 + user_id * 10 + index, "day_1", start)])
+            session.flush()
+            registration = ClashRegistration(
+                guild_id=GUILD,
+                first_day_id=day.id or 0,
+                channel_id=CHANNEL,
+                message_id=800 + index,
+            )
+            session.add(registration)
+            session.flush()
+            session.add(ClashDraw(registration_id=registration.id or 0, day_id=day.id or 0))
+            if played_that_week:
+                entry = ClashEntry(registration_id=registration.id or 0, day_id=day.id or 0, team_id=1)
+                session.add(entry)
+                session.flush()
+                session.add(
+                    ClashEntryPlayer(entry_id=entry.id or 0, user_id=user_id, confirmation=Confirmation.CONFIRMED),
+                )
+            else:
+                session.add(ClashPoolMember(registration_id=registration.id or 0, day_id=day.id or 0, user_id=user_id))
+        session.commit()

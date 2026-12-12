@@ -8,6 +8,7 @@ lazy from wd_db.extension.lifecycle import alive, create_or_restore
 lazy from wd_discord import is_network_error
 
 lazy from .board import DayListing, registration_board
+lazy from .pool import draw_due, is_drawn, placed_user_ids, pool_of
 lazy from .registration import ClashRegistration, apply_deadline, listed_on, registration_of, riot_ids_of
 lazy from .schedule import clash_of, digest, is_skipped, open_clashes
 lazy from .settings import settings_of
@@ -55,8 +56,11 @@ class Registrar(LoggerMixin):
             with Session(self.bind) as session:
                 settings = settings_of(session, guild_id)
                 registration = registration_of(session, guild_id, clash)
-                if registration is not None and apply_deadline(session, registration, clash.days, settings, now):
-                    session.commit()
+                if registration is not None:
+                    changed = apply_deadline(session, registration, clash.days, settings, now)
+                    changed = draw_due(session, registration, clash.days, settings, now) or changed
+                    if changed:
+                        session.commit()
             if registration is None:
                 await self._post(guild_id, settings, clash, now, show_region=regions)
             else:
@@ -74,9 +78,16 @@ class Registrar(LoggerMixin):
     ) -> Container:
         days = []
         for day in clash.days:
-            listed = listed_on(session, registration, day) if registration is not None else []
-            players = [player for each in listed for player in each.players]
-            days.append(DayListing(day, listed, riot_ids_of(session, players)))
+            if registration is None:
+                days.append(DayListing(day, [], {}))
+                continue
+            listed = listed_on(session, registration, day)
+            placed = placed_user_ids(session, registration, day)
+            pooled = [member for member in pool_of(session, registration, day) if member.user_id not in placed]
+            players = [*(player for each in listed for player in each.players), *pooled]
+            ids = riot_ids_of(session, players)
+            drawn = is_drawn(session, registration, day)
+            days.append(DayListing(day, listed, ids, [member.user_id for member in pooled], drawn=drawn))
         return registration_board(clash, days, settings, self.controls, now, show_region=show_region)
 
     async def _post(

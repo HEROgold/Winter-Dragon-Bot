@@ -27,7 +27,7 @@ lazy from wd_discord.snowflake import Snowflake
 lazy from winter_dragon.ui import Mark, Tone, block, card
 
 lazy from .schedule import CANCELLED_MARK, DAY_NUMBER, ClashState, clash_title
-lazy from .settings import PlacementStrategy, clash_day_name
+lazy from .settings import PlacementRule, PlacementStrategy, clash_day_name
 
 
 if TYPE_CHECKING:
@@ -51,6 +51,7 @@ class Setting(StrEnum):
     ORGANISER = "organiser"
     PING = "ping"
     PLACEMENT = "placement"
+    RULES = "rules"
     DEADLINE = "deadline"
     TIMESTAMPS = "timestamps"
     FORMAT = "format"
@@ -174,6 +175,12 @@ def setup_panel(settings: GuildClashSettings, controls: SetupControls, next_day:
         ),
         _row(controls, Setting.PING, "Ping role", _role(settings.ping_role_id), "Pinged when a Clash week starts."),
         _row(controls, Setting.PLACEMENT, "Placement", settings.placement.label, settings.placement.description),
+        _row(
+            controls,
+            Setting.RULES,
+            "Placement rules",
+            *(f"{rule.label}: {_on(settings.rule_on(rule))}" for rule in PlacementRule),
+        ),
         _row(controls, Setting.DEADLINE, "Confirmation deadline", _deadline(settings.deadline_hours_before)),
         _toggle(
             controls,
@@ -247,10 +254,31 @@ def picker(setting: Setting, settings: GuildClashSettings, controls: SetupContro
                 for strategy in PlacementStrategy
             ]
             menu = StringSelect(custom_id=custom_id, options=options, placeholder="Choose how members are placed")
+        case Setting.RULES:
+            title = "Placement rules"
+            options = [
+                SelectOption(
+                    label=rule.label[:100],
+                    value=rule.value,
+                    description=rule.description[:100],
+                    default=settings.rule_on(rule),
+                )
+                for rule in PlacementRule
+            ]
+            menu = StringSelect(
+                custom_id=custom_id,
+                options=options,
+                placeholder="Choose the rules the draw follows",
+                min_values=0,
+                max_values=len(options),
+            )
         case _:
             msg = f"{setting} isn't picked from a menu."
             raise ValueError(msg)
-    prompt = "Pick one." if setting is Setting.PLACEMENT else "Pick one, or clear the choice to unset it."
+    prompt = {
+        Setting.PLACEMENT: "Pick one.",
+        Setting.RULES: "Pick every rule the draw follows. Members are always placed within their region.",
+    }.get(setting, "Pick one, or clear the choice to unset it.")
     back = Button(style=ButtonStyle.SECONDARY, label="Back", custom_id=controls.back.custom_id())
     return card(Tone.ACT, block(f"## {title}", prompt), ActionRow(components=[menu]), ActionRow(components=[back]))
 
