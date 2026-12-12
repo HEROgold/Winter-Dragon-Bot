@@ -23,7 +23,11 @@ jobs:
       - name: Bump Version
         uses: HEROgold/bump-by-label@7273ddd105ed4a9a3de40c08db689099f2133d0e # v5.1.1
         with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
           command: 'uv version --no-sync --bump'
           validate: 'uv version --short'
-          base_branch: 'main'
+          base-branch: 'main'
+          checkout: 'false'  # The checkout step above already fetched full history
+          # release.yml tags v<version> when it releases, and skips the release
+          # and deploy when that tag already exists. Tagging here would win that race.
+          create-tag: 'false'
