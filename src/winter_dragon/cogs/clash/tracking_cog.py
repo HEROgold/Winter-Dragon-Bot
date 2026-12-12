@@ -3,6 +3,7 @@
 lazy from typing import TYPE_CHECKING
 
 lazy from sqlmodel import Session, col
+lazy from wd_bot.application import ApplicationId
 lazy from wd_bot.cogs import Cog
 lazy from wd_db.extension.lifecycle import alive
 lazy from wd_discord import is_network_error
@@ -11,14 +12,8 @@ lazy from wd_types.clock import utc_now
 
 lazy from winter_dragon.cogs.riot.client import RiotClient
 
-lazy from .board import reminder_card
-lazy from .pool import pool_of
-lazy from .registrar import Registrar
-lazy from .registration import listed_on, registration_of
-lazy from .registration_cog import ClashRegistrations
-lazy from .schedule import guild_member_accounts, is_skipped, open_clashes
-lazy from .settings import GuildClashSettings, settings_of
-lazy from .tracking import (
+from .brackets import Budget, collect_games, finish_over, group_games, is_followed, is_over, players_of, sync_brackets
+from .tracking import (
     TrackingSettings,
     apply_client,
     mark_reminded,
@@ -27,6 +22,13 @@ lazy from .tracking import (
     reminder_due,
     reminder_lines,
 )
+lazy from .board import reminder_card
+lazy from .pool import pool_of
+lazy from .registrar import Registrar
+lazy from .registration import listed_on, registration_of
+lazy from .registration_cog import ClashRegistrations
+lazy from .schedule import guild_member_accounts, is_skipped, open_clashes
+lazy from .settings import GuildClashSettings, settings_of
 
 
 if TYPE_CHECKING:
@@ -116,8 +118,46 @@ class ClashTracking(Cog):
             registration = registration_of(session, guild_id, clash)
             if registration is not None and apply_client(session, registration, clash, polled, asked):
                 session.commit()
+        await self._brackets(riot, guild_id, clash, accounts, now)
         await self.registrar.refresh(guild_id, clash, now)
         await self._remind(guild_id, clash, now)
+
+    async def _brackets(
+        self,
+        riot: RiotApi,
+        guild_id: Snowflake,
+        clash: Clash,
+        accounts: list[LinkedAccount],
+        now: datetime,
+    ) -> None:
+        """Rebuild Riot's brackets of the days that are on as tournaments, and finish them once the day is over."""
+        by_puuid = {account.puuid: account for account in accounts}
+        for day in clash.days:
+            with Session(self.bind) as session:
+                registration = registration_of(session, guild_id, clash)
+                if registration is None or not is_followed(session, registration, day, now):
+                    continue
+                users = players_of(session, registration, day)
+            budget = Budget(TrackingSettings.max_lookups)
+            playing = [account for account in accounts if account.user_id in users]
+            found = group_games(await collect_games(riot, day, playing, budget))
+            with Session(self.bind) as session:
+                registration = registration_of(session, guild_id, clash)
+                if registration is None:
+                    continue
+                changed = bool(found) and sync_brackets(
+                    session,
+                    registration,
+                    clash,
+                    day,
+                    found,
+                    by_puuid,
+                    int(ApplicationId.get()),
+                )
+                if is_over(day, now):
+                    changed = finish_over(session, registration, day) or changed
+                if changed:
+                    session.commit()
 
     async def _remind(self, guild_id: Snowflake, clash: Clash, now: datetime) -> None:
         for day in clash.days:

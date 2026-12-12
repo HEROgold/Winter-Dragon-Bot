@@ -31,6 +31,8 @@ class TeamOrigin(StrEnum):
     """Drawn from a Clash day's pool."""
     CLIENT_FIRST = "client first"
     """Registered in the League client before it was entered through the bot."""
+    CLASH_OPPONENT = "clash opponent"
+    """A Riot Clash team the guild met, kept by name and tier only; it has no members."""
 
 
 class Team(LifecycleModel, table=True):
