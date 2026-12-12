@@ -135,15 +135,62 @@ Moderation helpers for channels: removing a category with its channels, and lock
 - `@Cog.command async lock(interaction: GuildCommandInteraction, target: User | Role) -> None` — Deny ``target`` SEND_MESSAGES in the channel the command was used in.
 - `@Cog.command async unlock(interaction: GuildCommandInteraction, target: User | Role) -> None` — Stop denying ``target`` SEND_MESSAGES in the channel the command was used in.
 
-## `winter_dragon.cogs.clash.cog` — `src/winter_dragon/cogs/clash/cog.py`
-The /clash command group; for now, /clash link opens the dashboard page where members link Riot accounts.
+## `winter_dragon.cogs.clash.cards` — `src/winter_dragon/cogs/clash/cards.py`
+The messages Clash shows: the setup panel and the pickers its Change buttons open.
 
-- module names: LINK_MESSAGE
+- `setup_panel(settings: GuildClashSettings, controls: SetupControls) -> Container` — Return the setup panel: each setting with its value and a button to change it.
+- `picker(setting: Setting, settings: GuildClashSettings, controls: SetupControls) -> Container` — Return the card that asks for ``setting``'s new value with a menu, and a Back button.
+
+### `class Setting(StrEnum)`
+One setting of the setup panel; it's part of its Change button's custom ID.
+
+- attributes: SCHEDULE, REGISTRATION, TRACKING, CHANNEL, ORGANISER, PING, PLACEMENT, DEADLINE, TIMESTAMPS, FORMAT
+- `@property toggled_column -> str | None` — The settings flag a Change button flips; ``None`` when the button asks for a value first.
+
+### `@dataclass class SetupControls`
+The handlers behind the setup panel's buttons and menus.
+
+- fields: change: ComponentHandler, pick: ComponentHandler, back: ComponentHandler
+
+## `winter_dragon.cogs.clash.cog` — `src/winter_dragon/cogs/clash/cog.py`
+The /clash command group: linking Riot accounts, and the settings panel a guild's Clash is run from.
+
+- module names: LINK_MESSAGE, PICKED_COLUMNS, FORM_SETTINGS, HOURS_INPUT, PATTERN_INPUT, BANNER_INPUT
 
 ### `class Clash(GroupCog, name='clash', description='League of Legends Clash')`
 Cog for League of Legends Clash.
 
+- `@property controls -> SetupControls` — The handlers behind the setup panel's buttons and menus.
 - `@Cog.command async link(interaction: CommandInteraction) -> None` — Reply with a button that opens the dashboard's Riot accounts page.
+- `@Cog.command async setup(interaction: GuildCommandInteraction) -> None` — Show the guild's Clash settings, each with a button to change it.
+- `@Cog.component async change_button(interaction: ComponentInteraction, setting: str) -> None` — Flip a toggle, or open the menu or form that changes the setting the clicked button names.
+- `@Cog.component async pick_menu(interaction: ComponentInteraction, setting: str) -> None` — Store the channel, role or strategy chosen from a picker, and show the panel again.
+- `@Cog.component async back_button(interaction: ComponentInteraction) -> None` — Show the panel again, leaving the picker.
+- `@Cog.modal async form_submit(interaction: ModalSubmitInteraction, setting: str) -> None` — Store the deadline, or the naming pattern and banner, a form was submitted with, and show the panel again.
+
+## `winter_dragon.cogs.clash.settings` — `src/winter_dragon/cogs/clash/settings.py`
+A guild's Clash settings: which parts of Clash it uses, where posts go, who organises, and how posts look.
+
+- module names: DEFAULT_NAMING_PATTERN, MAX_NAMING_PATTERN_LENGTH, MAX_BANNER_URL_LENGTH, MAX_DEADLINE_HOURS,
+  NAMING_PATTERN
+- `settings_of(session: Session, guild_id: Snowflake) -> GuildClashSettings` — Return the Clash settings of the guild ``guild_id``; a guild that never changed any gets the defaults, unsaved.
+- `change_settings(session: Session, guild_id: Snowflake, **changes: object) -> GuildClashSettings` — Set the named settings of the guild ``guild_id``, keeping the others; return the stored row. The caller commits.
+- `is_naming_pattern(pattern: str) -> bool` — Whether ``pattern`` is a usable naming pattern: short, plain text with only ``{clash}`` and ``{n}`` in braces.
+- `clash_day_name(pattern: str, clash: str, day: int) -> str` — Return the name ``pattern`` gives day ``day`` of the Clash called ``clash``.
+
+### `class PlacementStrategy(StrEnum)`
+How members of the clash pool are placed into teams.
+
+- attributes: AUTOMATIC, APPROVAL, CAPTAINS_PICK
+- `@property label -> str` — The strategy's name, as the setup panel shows it.
+- `@property description -> str` — What the strategy does, in one sentence.
+
+### `class GuildClashSettings(DiscordKeyedModel, table=True)`
+One guild's Clash settings; ``id`` is the guild's. A guild without a row has every default.
+
+- fields: ownership: ClassVar[Ownership], schedule_enabled: bool, registration_enabled: bool, tracking_enabled: bool,
+  channel_id: int | None, organiser_role_id: int | None, ping_role_id: int | None, placement: PlacementStrategy,
+  deadline_hours_before: int | None, timestamps: bool, banner_url: str | None, naming_pattern: str
 
 ## `winter_dragon.cogs.fuel` — `src/winter_dragon/cogs/fuel.py`
 The /fuel command group: log refuels, and graph fuel efficiency over time.
