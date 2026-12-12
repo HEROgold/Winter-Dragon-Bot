@@ -66,6 +66,19 @@ def test_a_member_overwrite_beats_a_role_denial() -> None:
     assert VIEW not in _solver(MOD_ROLE).in_channel(_channel(mods_hidden))
 
 
+def test_an_overwrite_for_someone_else_changes_nothing() -> None:
+    other_member = ("99", 1, Permissions.none(), VIEW)
+    other_role = ("6", 0, Permissions.none(), VIEW)
+    assert _solver().in_channel(_channel(other_member, other_role)) == VIEW | SEND
+
+
+def test_a_role_overwrite_lets_its_holders_into_a_hidden_channel() -> None:
+    everyone_hidden = ("1", 0, Permissions.none(), VIEW)
+    mods_see = ("5", 0, VIEW, Permissions.none())
+    assert VIEW in _solver(MOD_ROLE).in_channel(_channel(everyone_hidden, mods_see))
+    assert VIEW not in _solver().in_channel(_channel(everyone_hidden, mods_see))
+
+
 def _ranked(
     role_id: str,
     position: int,
