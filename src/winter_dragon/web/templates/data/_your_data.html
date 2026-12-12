@@ -13,6 +13,9 @@
             </label>
             <span class="secondary">{{ group.summary }}</span>
           </h2>
+          {% if group.note %}
+            <p class="secondary">{{ group.note }}{% if group.link %} <a href="{{ group.link }}">Manage it</a>.{% endif %}</p>
+          {% endif %}
           <div class="records">
             {% for record in group.records %}
               {# each body loads the first time it's opened #}

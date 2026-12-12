@@ -25,6 +25,10 @@ class DataCategory:
 
     name: str
     tables: tuple[type[LifecycleModel], ...]
+    note: str = ""
+    """What the data page tells the member about this feature besides its rows, such as that deleting doesn't stop it."""
+    link: str = ""
+    """The path of the page where the member manages the feature; the data page links to it beside the note."""
     _by_table: ClassVar[dict[str, DataCategory]] = {}
 
     def __post_init__(self) -> None:
@@ -36,6 +40,11 @@ class DataCategory:
     def registered_for(model: type[LifecycleModel]) -> DataCategory | None:
         """Return the category ``model``'s table is registered under; ``None`` if none."""
         return DataCategory._by_table.get(model.__table__.name)
+
+    @staticmethod
+    def named(name: str) -> DataCategory | None:
+        """Return the category going by ``name``; ``None`` if no feature registered one."""
+        return next((category for category in DataCategory._by_table.values() if category.name == name), None)
 
     @staticmethod
     def of(model: type[LifecycleModel]) -> str:

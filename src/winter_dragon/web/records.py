@@ -110,6 +110,10 @@ class RecordGroup:
 
     name: str
     records: tuple[DataRecord, ...]
+    note: str = ""
+    """What the feature tells the member besides its rows."""
+    link: str = ""
+    """Where the member manages the feature."""
 
     @property
     def summary(self) -> str:
@@ -151,7 +155,13 @@ def _grouped(records: Iterable[DataRecord]) -> Generator[RecordGroup]:
     for record in records:
         by_feature.setdefault(record.category, []).append(record)
     for name in sorted(by_feature):
-        yield RecordGroup(name=name, records=tuple(by_feature[name]))
+        category = DataCategory.named(name)
+        yield RecordGroup(
+            name=name,
+            records=tuple(by_feature[name]),
+            note="" if category is None else category.note,
+            link="" if category is None else category.link,
+        )
 
 
 def record_groups(bind: Engine, member_id: Snowflake) -> Generator[RecordGroup]:
