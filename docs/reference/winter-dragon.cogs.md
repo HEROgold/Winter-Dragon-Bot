@@ -138,8 +138,13 @@ Moderation helpers for channels: removing a category with its channels, and lock
 ## `winter_dragon.cogs.clash.cards` — `src/winter_dragon/cogs/clash/cards.py`
 The messages Clash shows: the setup panel and the pickers its Change buttons open.
 
-- `setup_panel(settings: GuildClashSettings, controls: SetupControls) -> Container` — Return the setup panel: each setting with its value and a button to change it.
+- `when(moment: datetime, settings: GuildClashSettings) -> str` — Return ``moment`` as the guild shows times: a Discord timestamp, or plain UTC text when it turned timestamps off.
+- `next_clash_line(day: ClashDay | None, settings: GuildClashSettings) -> str` — Return the line telling which Clash day the bot found next, or that it found none.
+- `setup_panel(settings: GuildClashSettings, controls: SetupControls, next_day: ClashDay | None=None) -> Container` — Return the setup panel: each setting with its value and a button to change it, and the next Clash found.
 - `picker(setting: Setting, settings: GuildClashSettings, controls: SetupControls) -> Container` — Return the card that asks for ``setting``'s new value with a menu, and a Back button.
+- `day_name(clash: Clash, day: ClashDay, settings: GuildClashSettings) -> str` — Return the name the guild's naming pattern gives ``day`` of ``clash``.
+- `event_name(name: str, *, cancelled: bool) -> str` — Return ``name`` as a Discord event is called, cut to Discord's limit; a cancelled day's starts with its mark.
+- `clash_post(clash: Clash, settings: GuildClashSettings, *, show_region: bool) -> Container` — Return the message announcing ``clash``: its name, banner, and each day with its lock-in and start.
 
 ### `class Setting(StrEnum)`
 One setting of the setup panel; it's part of its Change button's custom ID.
@@ -167,6 +172,68 @@ Cog for League of Legends Clash.
 - `@Cog.component async pick_menu(interaction: ComponentInteraction, setting: str) -> None` — Store the channel, role or strategy chosen from a picker, and show the panel again.
 - `@Cog.component async back_button(interaction: ComponentInteraction) -> None` — Show the panel again, leaving the picker.
 - `@Cog.modal async form_submit(interaction: ModalSubmitInteraction, setting: str) -> None` — Store the deadline, or the naming pattern and banner, a form was submitted with, and show the panel again.
+
+## `winter_dragon.cogs.clash.schedule` — `src/winter_dragon/cogs/clash/schedule.py`
+The Clash schedule: the Clash days Riot lists, and what a guild posts and makes for them.
+
+- module names: NAME_SEPARATORS, DAY_NUMBER, CANCELLED_MARK
+- `clash_title(name_key: str) -> str` — Return the name Riot's ``name_key`` stands for: ``worlds`` is ``Worlds Clash``, ``bard_cup`` is ``Bard Cup``.
+- `group_clashes(days: Iterable[ClashDay]) -> list[Clash]` — Return ``days`` grouped into Clashes: days on one platform with one name and theme, starting close together.
+- `store_days(session: Session, platform: Platform, tournaments: Iterable[ClashTournament]) -> list[ClashDay]` — Store the Clash days ``tournaments`` list on ``platform``, updating those stored before; return them. The caller commits.
+- `open_clashes(session: Session, platforms: Iterable[Platform], now: datetime) -> list[Clash]` — Return the Clashes stored on ``platforms`` that aren't over at ``now``, earliest first.
+- `next_day(session: Session, now: datetime) -> ClashDay | None` — Return the next Clash day that starts after ``now`` and isn't cancelled, on any platform.
+- `digest(text: str) -> str` — Return a short digest of ``text``, to tell when what a post shows changed.
+- `post_of(session: Session, guild_id: Snowflake, clash: Clash) -> ClashPost | None` — Return the guild's post of ``clash``, if it has one.
+- `event_of(session: Session, guild_id: Snowflake, day: ClashDay) -> ScheduledEventLink | None` — Return the guild's link to the Discord event of ``day``, if it made one.
+
+### `class ScheduleSettings`
+Settings for the Clash schedule, in its ``cogs.ini`` section.
+
+- attributes: check_hours, event_hours, same_clash_days, location
+
+### `class ClashDay(LifecycleModel, table=True)`
+One Clash day as Riot lists it on a platform; shared data, owned by no guild.
+
+- fields: natural_key: ClassVar[tuple[str, ...]], riot_id: int, platform: Platform, theme_id: int, name_key: str,
+  name_key_secondary: str, lock_in_at: datetime, starts_at: datetime, cancelled: bool
+
+### `class ClashPost(LifecycleModel, table=True)`
+A guild's message announcing one Clash, edited as its days change.
+
+- fields: ownership: ClassVar[Ownership], natural_key: ClassVar[tuple[str, ...]], guild_id: int, first_day_id: int,
+  channel_id: int, message_id: int, signature: str
+
+### `class ScheduledEventLink(LifecycleModel, table=True)`
+The Discord scheduled event a guild made for one Clash day.
+
+- fields: ownership: ClassVar[Ownership], natural_key: ClassVar[tuple[str, ...]], guild_id: int, day_id: int, event_id:
+  int, closed: bool
+
+### `@dataclass class Clash`
+The Clash days of one Clash on one platform, earliest first.
+
+- fields: days: Sequence[ClashDay]
+- `@property first -> ClashDay` — The Clash's earliest day.
+- `@property platform -> Platform` — The server the Clash is played on.
+- `@property title -> str` — The Clash's name, such as ``Worlds Clash``.
+- `@property cancelled -> bool` — Whether every day of the Clash is cancelled.
+- `number_of(day: ClashDay) -> int` — Return ``day``'s number: the one in Riot's key for it, else its place among the Clash's days.
+- `@property ends_at -> datetime` — When the Clash's last day is over.
+
+## `winter_dragon.cogs.clash.schedule_cog` — `src/winter_dragon/cogs/clash/schedule_cog.py`
+Keeps the Clash days Riot lists, and posts them and makes their Discord events in each guild that turned its schedule on.
+
+- module names: REASON
+
+### `class ClashSchedule(Cog)`
+Asks Riot which Clashes are on, then announces them in the guilds that turned their schedule on.
+
+- `riot() -> RiotClient` — Return the client the bot asks Riot with; tests replace it with a fake.
+- `@Cog.periodic async check_schedule() -> None` — Fetch the Clash days of every platform a scheduled guild's members play on, then announce them.
+- `async check(now: datetime) -> None` — Run one check as of ``now``.
+- `async platforms_of(guild_id: Snowflake) -> set[Platform]` — Return the platforms the linked accounts of the guild's members play on.
+- `async fetch_days(platforms: Collection[Platform]) -> None` — Ask Riot for each platform's Clashes and store their days; a platform Riot can't answer keeps its stored days.
+- `async announce(guild_id: Snowflake, platforms: Collection[Platform], now: datetime) -> None` — Post each Clash the guild's platforms have and make an event for each of its days, as of ``now``.
 
 ## `winter_dragon.cogs.clash.settings` — `src/winter_dragon/cogs/clash/settings.py`
 A guild's Clash settings: which parts of Clash it uses, where posts go, who organises, and how posts look.

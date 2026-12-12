@@ -1,0 +1,423 @@
+"""Unit tests: the Clash schedule reads Riot's Clash days and announces them in guilds that turned it on (no network)."""
+
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Any
+
+import pytest
+from sqlmodel import Session, select
+from wd_bot.testing import detached_cog
+from wd_db.extension.lifecycle import alive
+from wd_discord.errors import ApiResponseError, JsonErrorCode
+from wd_discord.testing import RecordingClient, member_json, message_json
+
+from winter_dragon.cogs.clash.cards import clash_post, next_clash_line
+from winter_dragon.cogs.clash.schedule import (
+    ClashDay,
+    ClashPost,
+    ScheduledEventLink,
+    ScheduleSettings,
+    clash_title,
+    group_clashes,
+    open_clashes,
+    store_days,
+)
+from winter_dragon.cogs.clash.schedule_cog import ClashSchedule
+from winter_dragon.cogs.clash.settings import GuildClashSettings, change_settings
+from winter_dragon.cogs.riot.api import ClashPhase, ClashTournament
+from winter_dragon.cogs.riot.linking import LinkedAccount, ProvenBy
+from winter_dragon.cogs.riot.routing import Platform
+from winter_dragon.cogs.riot.testing import FakeRiotClient
+
+
+if TYPE_CHECKING:
+    from collections.abc import Generator
+
+    from sqlalchemy import Engine
+
+GUILD = 77
+CHANNEL = 20
+PING_ROLE = 31
+NOW = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+DAY_ONE = datetime(2026, 12, 5, 17, 0, tzinfo=UTC)
+DAY_TWO = datetime(2026, 12, 6, 17, 0, tzinfo=UTC)
+
+
+def _tournament(riot_id: int, key: str, day: str, start: datetime, *, cancelled: bool = False) -> ClashTournament:
+    phase = ClashPhase(id=riot_id, registration_time=start - timedelta(hours=1), start_time=start, cancelled=cancelled)
+    return ClashTournament(id=riot_id, theme_id=3, name_key=key, name_key_secondary=day, schedule=[phase])
+
+
+def _worlds(*, cancelled_day_two: bool = False) -> list[ClashTournament]:
+    return [
+        _tournament(101, "worlds", "day_1", DAY_ONE),
+        _tournament(102, "worlds", "day_2", DAY_TWO, cancelled=cancelled_day_two),
+    ]
+
+
+def _link(engine: Engine, user_id: int, platform: Platform) -> None:
+    account = LinkedAccount(
+        user_id=user_id,
+        puuid=f"{user_id}{platform}".ljust(78, "x"),
+        game_name="Player",
+        tag_line="EUW",
+        platform=platform,
+        proven_by=ProvenBy.ICON_CHALLENGE,
+    )
+    with Session(engine) as session:
+        session.add(account)
+        session.commit()
+
+
+def _enable(engine: Engine, **changes: object) -> None:
+    with Session(engine) as session:
+        change_settings(session, GUILD, schedule_enabled=True, channel_id=CHANNEL, **changes)
+        session.commit()
+
+
+def _cog(engine: Engine, client: RecordingClient, riot: FakeRiotClient) -> ClashSchedule:
+    cog = detached_cog(ClashSchedule, engine=engine, client=client)
+    cog.riot = lambda: riot  # type: ignore[method-assign]
+    return cog
+
+
+def _event_json(event_id: int, **fields: Any) -> dict[str, Any]:  # noqa: ANN401 - any JSON value
+    return {
+        "id": str(event_id),
+        "guild_id": str(GUILD),
+        "name": "x",
+        "scheduled_start_time": "2026-12-05T17:00:00+00:00",
+        "scheduled_end_time": "2026-12-05T22:00:00+00:00",
+        "privacy_level": 2,
+        "status": 1,
+        "entity_type": 3,
+        "entity_metadata": {"location": "x"},
+        **fields,
+    }
+
+
+@pytest.fixture
+def riot() -> FakeRiotClient:
+    fake = FakeRiotClient()
+    fake.tournaments[Platform.EUW1] = _worlds()
+    return fake
+
+
+@pytest.fixture
+def discord() -> RecordingClient:
+    client = RecordingClient()
+    client.reply("GET", f"/guilds/{GUILD}/members/3", member_json())
+    client.reply("POST", f"/channels/{CHANNEL}/messages", message_json(id="900", channel_id=str(CHANNEL)))
+    client.reply_each("POST", f"/guilds/{GUILD}/scheduled-events", _event_json(501), _event_json(502))
+    return client
+
+
+def _nested(components: list[dict[str, Any]]) -> Generator[dict[str, Any]]:
+    for component in components:
+        yield component
+        yield from _nested(component.get("components", []))
+        if "accessory" in component:
+            yield from _nested([component["accessory"]])
+
+
+def _texts(components: list[dict[str, Any]]) -> str:
+    return "\n".join(each["content"] for each in _nested(components) if each["type"] == 10)
+
+
+def _posts(client: RecordingClient) -> list[Any]:
+    return client.requests_to("POST", f"/channels/{CHANNEL}/messages")
+
+
+def _events(client: RecordingClient) -> list[Any]:
+    return client.requests_to("POST", f"/guilds/{GUILD}/scheduled-events")
+
+
+def test_a_clash_day_is_named_from_riots_keys() -> None:
+    assert clash_title("worlds") == "Worlds Clash"
+    assert clash_title("bard_cup") == "Bard Cup"
+    assert clash_title("") == "Clash"
+
+
+def test_days_of_one_name_close_together_are_one_clash(engine: Engine) -> None:
+    with Session(engine) as session:
+        store_days(session, Platform.EUW1, [*_worlds(), _tournament(103, "worlds", "day_1", DAY_ONE + timedelta(days=14))])
+        store_days(session, Platform.NA1, [_tournament(104, "worlds", "day_1", DAY_ONE)])
+        session.commit()
+        clashes = open_clashes(session, [Platform.EUW1, Platform.NA1], NOW)
+
+    assert [(clash.platform, [clash.number_of(day) for day in clash.days]) for clash in clashes] == [
+        (Platform.EUW1, [1, 2]),
+        (Platform.NA1, [1]),
+        (Platform.EUW1, [1]),
+    ]
+    assert group_clashes([]) == []
+
+
+def test_a_clash_day_is_unique_on_riot_id_and_platform(engine: Engine) -> None:
+    with Session(engine) as session:
+        store_days(session, Platform.EUW1, _worlds())
+        store_days(session, Platform.NA1, _worlds())
+        store_days(session, Platform.EUW1, _worlds(cancelled_day_two=True))
+        session.commit()
+        days = list(session.exec(alive(ClashDay)))
+
+    assert len(days) == 4
+    changed = next(day for day in days if (day.riot_id, day.platform) == (102, Platform.EUW1))
+    assert changed.cancelled is True
+    assert next(day for day in days if (day.riot_id, day.platform) == (102, Platform.NA1)).cancelled is False
+
+
+def test_a_tournament_without_a_schedule_has_no_day(engine: Engine) -> None:
+    with Session(engine) as session:
+        stored = store_days(session, Platform.EUW1, [ClashTournament(id=9, name_key="worlds")])
+
+    assert stored == []
+
+
+async def test_a_check_posts_the_clash_and_makes_an_event_for_each_day(
+    engine: Engine,
+    riot: FakeRiotClient,
+    discord: RecordingClient,
+) -> None:
+    _link(engine, 3, Platform.EUW1)
+    _enable(engine, ping_role_id=PING_ROLE)
+
+    await _cog(engine, discord, riot).check(NOW)
+
+    [post] = _posts(discord)
+    text = _texts(post.json["components"][0]["components"])
+    assert f"<@&{PING_ROLE}>" in text
+    assert "## Worlds Clash" in text
+    assert "**Worlds Clash Day 1**" in text
+    assert "**Worlds Clash Day 2**" in text
+    assert f"<t:{int(DAY_ONE.timestamp())}:F>" in text
+    first, second = _events(discord)
+    assert first.json["name"] == "Worlds Clash Day 1"
+    assert second.json["name"] == "Worlds Clash Day 2"
+    assert first.json["scheduled_start_time"] == "2026-12-05T17:00:00Z"
+    assert first.json["scheduled_end_time"] == "2026-12-05T22:00:00Z"
+    assert first.json["entity_metadata"] == {"location": ScheduleSettings.location}
+    assert f"/channels/{GUILD}/{CHANNEL}/900" in first.json["description"]
+    with Session(engine) as session:
+        assert [link.event_id for link in session.exec(select(ScheduledEventLink).order_by(ScheduledEventLink.day_id))] == [501, 502]
+        assert [post.message_id for post in session.exec(select(ClashPost))] == [900]
+
+
+async def test_another_check_makes_nothing_new(engine: Engine, riot: FakeRiotClient, discord: RecordingClient) -> None:
+    _link(engine, 3, Platform.EUW1)
+    _enable(engine)
+    cog = _cog(engine, discord, riot)
+
+    await cog.check(NOW)
+    await cog.check(NOW + timedelta(hours=24))
+
+    assert len(_posts(discord)) == 1
+    assert len(_events(discord)) == 2
+    assert discord.requests_to("PATCH", f"/channels/{CHANNEL}/messages/900") == []
+
+
+async def test_nothing_is_posted_or_made_with_the_schedule_off(
+    engine: Engine,
+    riot: FakeRiotClient,
+    discord: RecordingClient,
+) -> None:
+    _link(engine, 3, Platform.EUW1)
+    with Session(engine) as session:
+        change_settings(session, GUILD, schedule_enabled=False, channel_id=CHANNEL)
+        session.commit()
+
+    await _cog(engine, discord, riot).check(NOW)
+
+    assert _posts(discord) == []
+    assert _events(discord) == []
+    assert discord.requests_to("GET", f"/guilds/{GUILD}/members/3") == []
+    with Session(engine) as session:
+        assert list(session.exec(alive(ClashDay))) == []
+
+
+async def test_a_guild_with_members_in_two_regions_gets_each_regions_days(engine: Engine, discord: RecordingClient) -> None:
+    riot = FakeRiotClient()
+    riot.tournaments[Platform.EUW1] = _worlds()
+    riot.tournaments[Platform.NA1] = [_tournament(201, "worlds", "day_1", DAY_ONE)]
+    discord.reply("GET", f"/guilds/{GUILD}/members/4", member_json())
+    discord.reply_each("POST", f"/guilds/{GUILD}/scheduled-events", _event_json(501), _event_json(502), _event_json(503))
+    _link(engine, 3, Platform.EUW1)
+    _link(engine, 4, Platform.NA1)
+    _enable(engine)
+
+    await _cog(engine, discord, riot).check(NOW)
+
+    titles = sorted(_texts(post.json["components"][0]["components"]).split("\n")[0] for post in _posts(discord))
+    assert titles == ["## Worlds Clash (EUW)", "## Worlds Clash (NA)"]
+    assert len(_events(discord)) == 3
+
+
+async def test_a_member_who_left_the_guild_does_not_bring_their_region(engine: Engine, discord: RecordingClient) -> None:
+    riot = FakeRiotClient()
+    riot.tournaments[Platform.EUW1] = _worlds()
+    riot.tournaments[Platform.NA1] = [_tournament(201, "worlds", "day_1", DAY_ONE)]
+    gone = ApiResponseError(code=JsonErrorCode.UNKNOWN_MEMBER, message="Unknown Member", status=404)
+    discord.fail("GET", f"/guilds/{GUILD}/members/4", gone)
+    _link(engine, 3, Platform.EUW1)
+    _link(engine, 4, Platform.NA1)
+    _enable(engine)
+
+    await _cog(engine, discord, riot).check(NOW)
+
+    assert [text.split("\n")[0] for text in (_texts(post.json["components"][0]["components"]) for post in _posts(discord))] == [
+        "## Worlds Clash",
+    ]
+
+
+async def test_a_cancelled_day_updates_its_post_and_its_event_once(
+    engine: Engine,
+    riot: FakeRiotClient,
+    discord: RecordingClient,
+) -> None:
+    _link(engine, 3, Platform.EUW1)
+    _enable(engine)
+    cog = _cog(engine, discord, riot)
+    await cog.check(NOW)
+    riot.tournaments[Platform.EUW1] = _worlds(cancelled_day_two=True)
+    discord.reply("PATCH", f"/channels/{CHANNEL}/messages/900", message_json(id="900", channel_id=str(CHANNEL)))
+    discord.reply("PATCH", f"/guilds/{GUILD}/scheduled-events/502", _event_json(502, status=4))
+
+    await cog.check(NOW + timedelta(hours=24))
+    await cog.check(NOW + timedelta(hours=48))
+
+    [edit] = discord.requests_to("PATCH", f"/channels/{CHANNEL}/messages/900")
+    assert "Cancelled" in _texts(edit.json["components"][0]["components"])
+    [cancel] = discord.requests_to("PATCH", f"/guilds/{GUILD}/scheduled-events/502")
+    assert cancel.json == {"name": "Cancelled: Worlds Clash Day 2", "status": 4}
+    assert discord.requests_to("PATCH", f"/guilds/{GUILD}/scheduled-events/501") == []
+    assert len(_posts(discord)) == 1
+
+
+async def test_names_follow_the_guilds_pattern_and_times_its_timestamp_setting(
+    engine: Engine,
+    riot: FakeRiotClient,
+    discord: RecordingClient,
+) -> None:
+    _link(engine, 3, Platform.EUW1)
+    _enable(engine, naming_pattern="{clash}, round {n}", timestamps=False)
+
+    await _cog(engine, discord, riot).check(NOW)
+
+    text = _texts(_posts(discord)[0].json["components"][0]["components"])
+    assert "**Worlds Clash, round 1**" in text
+    assert "Sat 05 Dec 17:00 UTC" in text
+    assert "<t:" not in text
+    assert _events(discord)[0].json["name"] == "Worlds Clash, round 1"
+
+
+async def test_the_banner_is_shown_on_the_post(engine: Engine, riot: FakeRiotClient, discord: RecordingClient) -> None:
+    _link(engine, 3, Platform.EUW1)
+    _enable(engine, banner_url="https://example.com/clash.png")
+
+    await _cog(engine, discord, riot).check(NOW)
+
+    gallery = next(each for each in _nested(_posts(discord)[0].json["components"]) if each["type"] == 12)
+    assert gallery["items"][0]["media"]["url"] == "https://example.com/clash.png"
+
+
+async def test_without_a_channel_the_events_are_made_but_nothing_is_posted(
+    engine: Engine,
+    riot: FakeRiotClient,
+    discord: RecordingClient,
+) -> None:
+    _link(engine, 3, Platform.EUW1)
+    with Session(engine) as session:
+        change_settings(session, GUILD, schedule_enabled=True)
+        session.commit()
+
+    await _cog(engine, discord, riot).check(NOW)
+
+    assert _posts(discord) == []
+    assert len(_events(discord)) == 2
+    assert "description" in _events(discord)[0].json
+    assert "Sign up" not in _events(discord)[0].json["description"]
+
+
+async def test_a_day_that_already_started_gets_no_event(engine: Engine, riot: FakeRiotClient, discord: RecordingClient) -> None:
+    _link(engine, 3, Platform.EUW1)
+    _enable(engine)
+
+    await _cog(engine, discord, riot).check(DAY_ONE + timedelta(hours=1))
+
+    assert len(_events(discord)) == 1
+    assert _events(discord)[0].json["name"] == "Worlds Clash Day 2"
+
+
+async def test_a_clash_that_is_over_is_not_posted(engine: Engine, riot: FakeRiotClient, discord: RecordingClient) -> None:
+    _link(engine, 3, Platform.EUW1)
+    _enable(engine)
+
+    await _cog(engine, discord, riot).check(DAY_TWO + timedelta(days=1))
+
+    assert _posts(discord) == []
+    assert _events(discord) == []
+
+
+async def test_a_riot_outage_keeps_what_was_stored_and_posts_it(
+    engine: Engine,
+    riot: FakeRiotClient,
+    discord: RecordingClient,
+) -> None:
+    _link(engine, 3, Platform.EUW1)
+    _enable(engine)
+    cog = _cog(engine, discord, riot)
+    await cog.check(NOW)
+    riot.down = True
+    discord.reply("PATCH", f"/channels/{CHANNEL}/messages/900", message_json(id="900"))
+
+    await cog.check(NOW + timedelta(hours=24))
+
+    with Session(engine) as session:
+        assert len(list(session.exec(alive(ClashDay)))) == 2
+    assert len(_posts(discord)) == 1
+
+
+async def test_a_failed_post_is_tried_again_at_the_next_check(
+    engine: Engine,
+    riot: FakeRiotClient,
+    discord: RecordingClient,
+) -> None:
+    _link(engine, 3, Platform.EUW1)
+    _enable(engine)
+    forbidden = ApiResponseError(code=JsonErrorCode.MISSING_PERMISSIONS, message="Missing Permissions", status=403)
+    discord.fail("POST", f"/channels/{CHANNEL}/messages", forbidden)
+    cog = _cog(engine, discord, riot)
+
+    await cog.check(NOW)
+    with Session(engine) as session:
+        assert list(session.exec(select(ClashPost))) == []
+
+    discord.reply("POST", f"/channels/{CHANNEL}/messages", message_json(id="901", channel_id=str(CHANNEL)))
+    await cog.check(NOW + timedelta(hours=24))
+
+    with Session(engine) as session:
+        assert [post.message_id for post in session.exec(select(ClashPost))] == [901]
+
+
+def test_the_panel_line_names_the_next_clash_found(engine: Engine) -> None:
+    settings = GuildClashSettings(id=GUILD)
+    with Session(engine) as session:
+        assert next_clash_line(None, settings).startswith("No Clash found yet")
+        store_days(session, Platform.EUW1, _worlds())
+        session.commit()
+        day = session.exec(alive(ClashDay).order_by(ClashDay.starts_at)).first()
+
+    line = next_clash_line(day, settings)
+    assert "**Worlds Clash Day 1**" in line
+    assert "EUW" in line
+    assert f"<t:{int(DAY_ONE.timestamp())}:F>" in line
+
+
+def test_a_clash_post_without_a_ping_role_or_banner_has_only_text(engine: Engine) -> None:
+    with Session(engine) as session:
+        store_days(session, Platform.EUW1, _worlds())
+        session.commit()
+        [clash] = open_clashes(session, [Platform.EUW1], NOW)
+
+    shown = clash_post(clash, GuildClashSettings(id=GUILD), show_region=False).model_dump(mode="json", exclude_none=True)
+
+    assert {each["type"] for each in _nested([shown])} == {17, 10}

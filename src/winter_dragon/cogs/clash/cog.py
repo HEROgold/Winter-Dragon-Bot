@@ -17,11 +17,13 @@ lazy from wd_discord.components import ActionRow, Button, ButtonStyle, Label, Mo
 lazy from wd_discord.interactions import InteractionContextType
 lazy from wd_discord.permissions import Permissions
 lazy from wd_errors import Refused
+lazy from wd_types.clock import utc_now
 
 lazy from winter_dragon.cogs.riot.linking import LINKING_PAGE
 lazy from winter_dragon.config import Settings
 
 lazy from .cards import Setting, SetupControls, picker, setup_panel
+lazy from .schedule import next_day
 lazy from .settings import (
     DEFAULT_NAMING_PATTERN,
     MAX_BANNER_URL_LENGTH,
@@ -115,7 +117,7 @@ class Clash(GroupCog, name="clash", description="League of Legends Clash"):
     async def setup(self, interaction: GuildCommandInteraction) -> None:
         """Show the guild's Clash settings, each with a button to change it."""
         with Session(self.bind) as session:
-            panel = setup_panel(settings_of(session, interaction.guild_id), self.controls)
+            panel = setup_panel(settings_of(session, interaction.guild_id), self.controls, next_day(session, utc_now()))
         await interaction.respond(components=[panel], ephemeral=True)
 
     @Cog.component("clash-set")
@@ -131,7 +133,7 @@ class Clash(GroupCog, name="clash", description="League of Legends Clash"):
                 session.commit()
             stored = settings_of(session, guild_id)
             if column is not None:
-                reply = setup_panel(stored, self.controls)
+                reply = setup_panel(stored, self.controls, next_day(session, utc_now()))
             elif chosen in FORM_SETTINGS:
                 reply = self._form(chosen, stored)
             else:
@@ -233,7 +235,7 @@ class Clash(GroupCog, name="clash", description="League of Legends Clash"):
             if changes:
                 change_settings(session, guild_id, **changes)
                 session.commit()
-            panel = setup_panel(settings_of(session, guild_id), self.controls)
+            panel = setup_panel(settings_of(session, guild_id), self.controls, next_day(session, utc_now()))
         await interaction.update(components=[panel])
 
 

@@ -1,6 +1,7 @@
 """The messages Clash shows: the setup panel and the pickers its Change buttons open."""
 
 lazy from dataclasses import dataclass
+lazy from datetime import UTC
 lazy from enum import StrEnum
 lazy from typing import TYPE_CHECKING
 
@@ -9,25 +10,33 @@ lazy from wd_discord.components import (
     Button,
     ButtonStyle,
     ChannelSelect,
+    MediaGallery,
+    MediaGalleryItem,
     RoleSelect,
     Section,
     SelectDefault,
     SelectDefaultType,
     SelectOption,
     StringSelect,
+    UnfurledMediaItem,
 )
 lazy from wd_discord.permissions import ChannelType
+lazy from wd_discord.resources.guild.scheduled_event import MAX_EVENT_NAME_LENGTH
 lazy from wd_discord.snowflake import Snowflake
 
 lazy from winter_dragon.ui import Tone, block, card
 
-lazy from .settings import PlacementStrategy
+lazy from .schedule import CANCELLED_MARK, DAY_NUMBER, clash_title
+lazy from .settings import PlacementStrategy, clash_day_name
 
 
 if TYPE_CHECKING:
-    lazy from wd_bot.components import ComponentHandler
-    lazy from wd_discord.components import Container
+    lazy from datetime import datetime
 
+    lazy from wd_bot.components import ComponentHandler
+    lazy from wd_discord.components import Container, TextDisplay
+
+    lazy from .schedule import Clash, ClashDay
     lazy from .settings import GuildClashSettings
 
 
@@ -112,11 +121,27 @@ def _toggle(controls: SetupControls, setting: Setting, title: str, enabled: bool
     return _row(controls, setting, title, f"{_on(enabled)}. {about}", label=label, style=style)
 
 
-def setup_panel(settings: GuildClashSettings, controls: SetupControls) -> Container:
-    """Return the setup panel: each setting with its value and a button to change it."""
+def when(moment: datetime, settings: GuildClashSettings) -> str:
+    """Return ``moment`` as the guild shows times: a Discord timestamp, or plain UTC text when it turned timestamps off."""
+    if settings.timestamps:
+        stamp = int(moment.timestamp())
+        return f"<t:{stamp}:F> (<t:{stamp}:R>)"
+    return moment.astimezone(UTC).strftime("%a %d %b %H:%M UTC")
+
+
+def next_clash_line(day: ClashDay | None, settings: GuildClashSettings) -> str:
+    """Return the line telling which Clash day the bot found next, or that it found none."""
+    if day is None:
+        return "No Clash found yet. The bot asks Riot every day."
+    name = clash_day_name(settings.naming_pattern, clash_title(day.name_key), _day_number(day))
+    return f"Next Clash found: **{name}** on {day.platform.label}, starts {when(day.starts_at, settings)}."
+
+
+def setup_panel(settings: GuildClashSettings, controls: SetupControls, next_day: ClashDay | None = None) -> Container:
+    """Return the setup panel: each setting with its value and a button to change it, and the next Clash found."""
     return card(
         Tone.ACT,
-        block("## Clash settings", "Each part of Clash is turned on separately."),
+        block("## Clash settings", "Each part of Clash is turned on separately.", next_clash_line(next_day, settings)),
         _toggle(
             controls,
             Setting.SCHEDULE,
@@ -227,3 +252,44 @@ def picker(setting: Setting, settings: GuildClashSettings, controls: SetupContro
     prompt = "Pick one." if setting is Setting.PLACEMENT else "Pick one, or clear the choice to unset it."
     back = Button(style=ButtonStyle.SECONDARY, label="Back", custom_id=controls.back.custom_id())
     return card(Tone.ACT, block(f"## {title}", prompt), ActionRow(components=[menu]), ActionRow(components=[back]))
+
+
+def _day_number(day: ClashDay) -> int:
+    """Return the number of ``day`` in Riot's key for it, ``1`` when the key has none."""
+    found = DAY_NUMBER.search(day.name_key_secondary)
+    return int(found.group()) if found else 1
+
+
+def day_name(clash: Clash, day: ClashDay, settings: GuildClashSettings) -> str:
+    """Return the name the guild's naming pattern gives ``day`` of ``clash``."""
+    return clash_day_name(settings.naming_pattern, clash.title, clash.number_of(day))
+
+
+def event_name(name: str, *, cancelled: bool) -> str:
+    """Return ``name`` as a Discord event is called, cut to Discord's limit; a cancelled day's starts with its mark."""
+    shown = f"{CANCELLED_MARK}: {name}" if cancelled else name
+    return shown[:MAX_EVENT_NAME_LENGTH]
+
+
+def _day_block(clash: Clash, day: ClashDay, settings: GuildClashSettings) -> TextDisplay:
+    name = day_name(clash, day, settings)
+    if day.cancelled:
+        return block(f"~~**{name}**~~ {CANCELLED_MARK}")
+    return block(f"**{name}**", f"Lock-in opens {when(day.lock_in_at, settings)}", f"Starts {when(day.starts_at, settings)}")
+
+
+def clash_post(clash: Clash, settings: GuildClashSettings, *, show_region: bool) -> Container:
+    """Return the message announcing ``clash``: its name, banner, and each day with its lock-in and start.
+
+    ``show_region`` names the platform in the title, for a guild with members on more than one.
+    """
+    region = f" ({clash.platform.label})" if show_region else ""
+    body: list[TextDisplay | MediaGallery] = []
+    if settings.ping_role_id is not None and not clash.cancelled:
+        body.append(block(f"<@&{settings.ping_role_id}>"))
+    if settings.banner_url is not None:
+        body.append(MediaGallery(items=[MediaGalleryItem(media=UnfurledMediaItem(url=settings.banner_url))]))
+    intro = "Every day of this Clash is cancelled." if clash.cancelled else "Team formation is open in the League client."
+    body.append(block(f"## {clash.title}{region}", intro))
+    body.extend(_day_block(clash, day, settings) for day in clash.days)
+    return card(Tone.STOP if clash.cancelled else Tone.ACT, *body)
