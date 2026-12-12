@@ -3,6 +3,7 @@
 lazy from typing import TYPE_CHECKING, Protocol
 
 lazy import pytest
+lazy from wd_bot.testing import detached_cog
 lazy from wd_db.testing import sqlite_engine
 lazy from wd_discord import CommandInteraction, ComponentInteraction, ModalSubmitInteraction
 lazy from wd_discord.components import ComponentType
@@ -14,7 +15,7 @@ lazy from wd_discord.permissions import Permissions
 lazy from wd_discord.resources.guild import GuildMember
 lazy from wd_discord.resources.user import User
 lazy from wd_discord.snowflake import Snowflake
-lazy from wd_discord.testing import RecordingClient, message_json, user_json
+lazy from wd_discord.testing import RecordingClient, member_json, message_json, user_json
 
 
 if TYPE_CHECKING:
@@ -237,3 +238,47 @@ def make_modal_submit(discord_client: RecordingClient) -> ModalSubmitFactory:
         return ModalSubmitInteraction(discord_client, model)
 
     return build
+
+
+@pytest.fixture
+def clash_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fix the clock of the Clash registration cog at :data:`~winter_dragon.cogs.clash.testing.NOW`."""
+    from winter_dragon.cogs.clash import registration_cog  # noqa: PLC0415
+    from winter_dragon.cogs.clash.testing import NOW  # noqa: PLC0415
+
+    monkeypatch.setattr(registration_cog, "utc_now", lambda: NOW)
+
+
+@pytest.fixture
+def clash_discord(discord_client: RecordingClient) -> RecordingClient:
+    """Return the client interactions are bound to, answering what a Clash board asks Discord."""
+    from winter_dragon.cogs.clash.testing import BOARD_MESSAGE, CAPTAIN, CHANNEL, GUILD, SECOND, THIRD  # noqa: PLC0415
+
+    for member in (CAPTAIN, SECOND, THIRD):
+        discord_client.reply("GET", f"/guilds/{GUILD}/members/{member}", member_json())
+    discord_client.reply(
+        "POST",
+        f"/channels/{CHANNEL}/messages",
+        message_json(id=str(BOARD_MESSAGE), channel_id=str(CHANNEL)),
+    )
+    discord_client.reply("PATCH", f"/channels/{CHANNEL}/messages/{BOARD_MESSAGE}", message_json(id=str(BOARD_MESSAGE)))
+    return discord_client
+
+
+@pytest.fixture
+def registrations(engine: Engine, clash_discord: RecordingClient, clash_clock: None) -> object:
+    """Return the Clash registration cog, on a clock fixed at the test Clash's week."""
+    from winter_dragon.cogs.clash.registration_cog import ClashRegistrations  # noqa: PLC0415
+
+    return detached_cog(ClashRegistrations, engine=engine, client=clash_discord)
+
+
+@pytest.fixture
+def clash_days(engine: Engine) -> tuple[int, int]:
+    """Store the test Clash with a linked captain and registration on; return the IDs of its two days."""
+    from winter_dragon.cogs.clash.testing import CAPTAIN, enable, link, store_world_days  # noqa: PLC0415
+
+    first, second = store_world_days(engine)
+    link(engine, CAPTAIN)
+    enable(engine)
+    return first, second

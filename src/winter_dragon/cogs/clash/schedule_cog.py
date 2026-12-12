@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
 
 class ClashSchedule(Cog):
-    """Asks Riot which Clashes are on, then has every guild that turned its schedule on announce them.
+    """Asks Riot which Clashes are on for every guild that uses Clash, then has each guild with its schedule on announce them.
 
     Each guild gets the Clash days of the platforms its members play on; see :class:`~.announce.Announcer`.
     """
@@ -43,15 +43,20 @@ class ClashSchedule(Cog):
         await self.check(utc_now())
 
     async def check(self, now: datetime) -> None:
-        """Run one check as of ``now``."""
+        """Run one check as of ``now``: fetch days for every guild that uses Clash, announce in those with a schedule."""
         with Session(self.bind) as session:
-            guilds = [
-                Snowflake(row.id) for row in session.exec(alive(GuildClashSettings).where(GuildClashSettings.schedule_enabled))
+            using = [
+                row
+                for row in session.exec(alive(GuildClashSettings))
+                if row.schedule_enabled or row.registration_enabled or row.tracking_enabled
             ]
+            scheduled = {row.id for row in using if row.schedule_enabled}
+            guilds = [Snowflake(row.id) for row in using]
         platforms = {guild_id: await guild_platforms(self.bot.client, self.bind, guild_id) for guild_id in guilds}
         await self.fetch_days(set().union(*platforms.values()))
         for guild_id, wanted in platforms.items():
-            await self.announcer.announce(guild_id, wanted, now)
+            if int(guild_id) in scheduled:
+                await self.announcer.announce(guild_id, wanted, now)
 
     async def fetch_days(self, platforms: Collection[Platform]) -> None:
         """Ask Riot for each platform's Clashes and store their days; a platform Riot can't answer keeps its stored days."""
