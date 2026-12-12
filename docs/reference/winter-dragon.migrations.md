@@ -167,6 +167,13 @@ entity model type.
 - `upgrade() -> None` — Apply this revision.
 - `downgrade() -> None` — Undo this revision.
 
+## `winter_dragon.migrations.versions.2026_12_08_01c572f18ce8_feat_clash_follow_clash_teams_in_the_cli_` — `src/winter_dragon/migrations/versions/2026_12_08_01c572f18ce8_feat_clash_follow_clash_teams_in_the_cli_.py`
+feat(clash): follow Clash teams in the client and remind captains before lock-in (#571).
+
+- module names: revision: str, down_revision: str | None, branch_labels: str | None, depends_on: str | None
+- `upgrade() -> None` — Apply this revision.
+- `downgrade() -> None` — Undo this revision.
+
 ## `winter_dragon.migrations.versions.2026_12_08_13a994f9a06f_feat_clash_clash_schedule_lists_the_seas_` — `src/winter_dragon/migrations/versions/2026_12_08_13a994f9a06f_feat_clash_clash_schedule_lists_the_seas_.py`
 feat(clash): /clash schedule lists the season and organisers can skip a Clash (#567).
 

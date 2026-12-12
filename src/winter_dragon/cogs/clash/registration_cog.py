@@ -2,7 +2,8 @@
 
 lazy from typing import TYPE_CHECKING
 
-lazy from sqlmodel import Session
+lazy from sqlalchemy import or_
+lazy from sqlmodel import Session, col
 lazy from wd_bot.cogs import Cog
 lazy from wd_db.extension.lifecycle import alive, alive_by_id
 lazy from wd_discord import ComponentInteraction  # noqa: TC002 - wd_bot reads the handler's interaction type at runtime
@@ -66,18 +67,23 @@ class ClashRegistrations(Cog):
     :class:`~.registrar.Registrar`. Clash days come from :class:`~.schedule_cog.ClashSchedule`.
     """
 
+    @classmethod
+    def board_controls(cls) -> BoardControls:
+        """Return the handlers behind the board's buttons."""
+        return BoardControls(
+            enter=cls.enter_button,
+            pool=cls.pool_button,
+            confirm=cls.confirm_button,
+            decline=cls.decline_button,
+            leave=cls.leave_button,
+            take=cls.take_button,
+            review=cls.review_button,
+        )
+
     @property
     def controls(self) -> BoardControls:
         """The handlers behind the board's buttons."""
-        return BoardControls(
-            enter=self.enter_button,
-            pool=self.pool_button,
-            confirm=self.confirm_button,
-            decline=self.decline_button,
-            leave=self.leave_button,
-            take=self.take_button,
-            review=self.review_button,
-        )
+        return self.board_controls()
 
     @property
     def review_controls(self) -> ReviewControls:
@@ -99,7 +105,11 @@ class ClashRegistrations(Cog):
         with Session(self.bind) as session:
             guilds = [
                 Snowflake(row.id)
-                for row in session.exec(alive(GuildClashSettings).where(GuildClashSettings.registration_enabled))
+                for row in session.exec(
+                    alive(GuildClashSettings).where(
+                        or_(col(GuildClashSettings.registration_enabled), col(GuildClashSettings.tracking_enabled)),
+                    ),
+                )
             ]
         for guild_id in guilds:
             platforms = await guild_platforms(self.bot.client, self.bind, guild_id)

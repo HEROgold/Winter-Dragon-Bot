@@ -292,17 +292,23 @@ def season(session: Session, platforms: Iterable[Platform], now: datetime) -> li
     return [*done[-ScheduleSettings.done_shown :], *coming]
 
 
-async def guild_platforms(client: Client, bind: Engine | Connection, guild_id: Snowflake) -> set[Platform]:
-    """Return the platforms the linked accounts of the guild's members play on; a member who left brings none."""
+async def guild_member_accounts(client: Client, bind: Engine | Connection, guild_id: Snowflake) -> list[LinkedAccount]:
+    """Return the linked accounts of the guild's members; a member who left brings none."""
     with Session(bind) as session:
         accounts = list(session.exec(alive(LinkedAccount)))
+        session.expunge_all()
     guild = client.guilds.partial(guild_id)
-    platforms: set[Platform] = set()
+    here: set[int] = set()
     for user_id in sorted({account.user_id for account in accounts}):
         member = await guild.member(user_id).fetch(reuse_response=True)
         if not is_network_error(member):
-            platforms.update(account.platform for account in accounts if account.user_id == user_id)
-    return platforms
+            here.add(user_id)
+    return [account for account in accounts if account.user_id in here]
+
+
+async def guild_platforms(client: Client, bind: Engine | Connection, guild_id: Snowflake) -> set[Platform]:
+    """Return the platforms the linked accounts of the guild's members play on; a member who left brings none."""
+    return {account.platform for account in await guild_member_accounts(client, bind, guild_id)}
 
 
 def clash_of(session: Session, day_id: int) -> Clash | None:
