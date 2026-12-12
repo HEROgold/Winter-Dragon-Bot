@@ -13,6 +13,7 @@ lazy from wd_discord.gateway.events import ModalSubmitInteraction as ModalSubmit
 lazy from wd_discord.permissions import Permissions
 lazy from wd_discord.resources.guild import GuildMember
 lazy from wd_discord.resources.user import User
+lazy from wd_discord.snowflake import Snowflake
 lazy from wd_discord.testing import RecordingClient, message_json, user_json
 
 
@@ -49,6 +50,7 @@ class InteractionFactory(Protocol):
         channel_id: int | None = None,
         permissions: Permissions | None = None,
         app_permissions: Permissions | None = None,
+        roles: Sequence[int] = (),
     ) -> CommandInteraction:
         """Build the interaction."""
         ...
@@ -88,11 +90,14 @@ def _sender(
     guild_id: int | None,
     channel_id: int | None,
     permissions: Permissions | None,
+    roles: Sequence[int] = (),
 ) -> dict[str, object]:
     """Return who sent an interaction from where, as Discord does: from a guild, the user comes inside ``member``."""
     if guild_id is None and permissions is None:
         return {"user": user, "channel_id": channel_id}
-    member = GuildMember(user=user, roles=[], joined_at=None, deaf=False, mute=False, permissions=permissions)
+    member = GuildMember(
+        user=user, roles=[Snowflake(role) for role in roles], joined_at=None, deaf=False, mute=False, permissions=permissions
+    )
     channel = channel_id if channel_id is not None else DEFAULT_CHANNEL_ID
     return {"member": member, "guild_id": DEFAULT_GUILD_ID if guild_id is None else guild_id, "channel_id": channel}
 
@@ -102,7 +107,7 @@ def make_interaction(discord_client: RecordingClient) -> InteractionFactory:
     """Return a builder for a ``/name`` interaction with the given options, invoked by ``user``, bound to ``discord_client``.
 
     ``guild_id`` and ``channel_id`` say where it was sent from; by default, nowhere in particular. From a guild,
-    ``user`` is a member holding ``permissions``; ``app_permissions`` are the bot's in that channel.
+    ``user`` is a member holding ``permissions`` and ``roles``; ``app_permissions`` are the bot's in that channel.
     """
 
     def build(  # noqa: PLR0913 - one keyword per interaction field a test may set
@@ -115,6 +120,7 @@ def make_interaction(discord_client: RecordingClient) -> InteractionFactory:
         channel_id: int | None = None,
         permissions: Permissions | None = None,
         app_permissions: Permissions | None = None,
+        roles: Sequence[int] = (),
     ) -> CommandInteraction:
         model = CommandInteractionModel(
             id="1",
@@ -122,7 +128,7 @@ def make_interaction(discord_client: RecordingClient) -> InteractionFactory:
             type=InteractionType.APPLICATION_COMMAND,
             token="tok",  # noqa: S106
             version=1,
-            **_sender(user, guild_id, channel_id, permissions),
+            **_sender(user, guild_id, channel_id, permissions, roles),
             app_permissions=app_permissions,
             data=InteractionData(id="10", name=name, type=1, options=list(options), resolved=resolved),
         )
@@ -142,6 +148,7 @@ class ComponentInteractionFactory(Protocol):
         guild_id: int | None = None,
         permissions: Permissions | None = None,
         values: Sequence[str] | None = None,
+        roles: Sequence[int] = (),
     ) -> ComponentInteraction:
         """Build the interaction."""
         ...
@@ -162,6 +169,7 @@ def make_component_interaction(discord_client: RecordingClient) -> ComponentInte
         guild_id: int | None = None,
         permissions: Permissions | None = None,
         values: Sequence[str] | None = None,
+        roles: Sequence[int] = (),
     ) -> ComponentInteraction:
         data = (
             MessageComponentData(custom_id=custom_id, component_type=ComponentType.USER_SELECT, values=list(values))
@@ -174,7 +182,7 @@ def make_component_interaction(discord_client: RecordingClient) -> ComponentInte
             type=InteractionType.MESSAGE_COMPONENT,
             token="tok",  # noqa: S106
             version=1,
-            **_sender(user, guild_id, None, permissions),
+            **_sender(user, guild_id, None, permissions, roles),
             data=data,
             message=message_json(id="11"),
         )
