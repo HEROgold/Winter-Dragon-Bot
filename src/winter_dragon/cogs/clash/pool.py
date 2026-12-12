@@ -60,6 +60,8 @@ class ClashDraw(LifecycleModel, table=True):
 
     registration_id: int = Field(foreign_key="clashregistration.id", index=True)
     day_id: int = Field(foreign_key="clashday.id", index=True)
+    approved: bool = True
+    """Whether the placement stands; ``False`` while an organiser still has to approve a proposal."""
 
 
 DataCategory("Clash pool", (ClashPoolMember,))
@@ -184,8 +186,12 @@ def draw(
     registration: ClashRegistration,
     day: ClashDay,
     settings: GuildClashSettings,
+    *,
+    propose: bool = False,
 ) -> None:
     """Place the pool of ``day`` and mark the day drawn; the caller commits.
+
+    With ``propose`` the members are only proposed, and an organiser has to approve them.
 
     Pool members fill the open spots of the teams captains entered, highest bench count first. Those left form new teams
     of five. Without the keep-teams rule, a team short of five is dissolved and its confirmed members are drawn with
@@ -205,11 +211,12 @@ def draw(
     if settings.rule_on(PlacementRule.BENCH_FIRST):
         waited = {candidate.user_id: bench_count(session, candidate.user_id, day.starts_at) for candidate in candidates}
         candidates.sort(key=lambda candidate: -waited[candidate.user_id])
+    placed = Confirmation.PROPOSED if propose else Confirmation.CONFIRMED
     queue = list(candidates)
     for each in staying:
         for _ in range(each.open_spots):
             if queue:
-                _place(session, each.entry, queue.pop(0))
+                _place(session, each.entry, queue.pop(0), placed)
     groups = [queue[start : start + TEAM_SIZE] for start in range(0, len(queue) - len(queue) % TEAM_SIZE, TEAM_SIZE)]
     teams = create_temporary_teams(
         session,
@@ -221,8 +228,8 @@ def draw(
         entry = upsert(session, ClashEntry(registration_id=registration.id or 0, day_id=day.id or 0, team_id=team.id or 0))
         session.flush()
         for candidate in group:
-            _place(session, entry, candidate)
-    upsert(session, ClashDraw(registration_id=registration.id or 0, day_id=day.id or 0))
+            _place(session, entry, candidate, placed)
+    upsert(session, ClashDraw(registration_id=registration.id or 0, day_id=day.id or 0, approved=not propose))
 
 
 def _dissolve(session: Session, listed: Sequence[Listed]) -> tuple[list[Listed], list[Candidate]]:
@@ -241,11 +248,11 @@ def _dissolve(session: Session, listed: Sequence[Listed]) -> tuple[list[Listed],
     return full, freed
 
 
-def _place(session: Session, entry: ClashEntry, candidate: Candidate) -> None:
-    """List ``candidate`` in ``entry`` as confirmed, playing on their account."""
+def _place(session: Session, entry: ClashEntry, candidate: Candidate, confirmation: Confirmation) -> None:
+    """List ``candidate`` in ``entry`` as ``confirmation``, playing on their account."""
 
     def confirmed(row: ClashEntryPlayer) -> None:
-        row.confirmation = Confirmation.CONFIRMED
+        row.confirmation = confirmation
         row.account_id = candidate.account_id
 
     upsert(
@@ -253,7 +260,7 @@ def _place(session: Session, entry: ClashEntry, candidate: Candidate) -> None:
         ClashEntryPlayer(
             entry_id=entry.id or 0,
             user_id=candidate.user_id,
-            confirmation=Confirmation.CONFIRMED,
+            confirmation=confirmation,
             account_id=candidate.account_id,
         ),
         confirmed,
@@ -267,16 +274,20 @@ def draw_due(
     settings: GuildClashSettings,
     now: datetime,
 ) -> bool:
-    """Draw every day of ``registration`` whose deadline has passed and isn't drawn yet; return whether any was.
+    """Draw every day of ``registration`` that is due and isn't drawn yet; return whether any was.
 
-    Only the automatic strategy draws by itself.
+    The automatic strategy places at the deadline and the approval strategy proposes then. With captains pick the
+    captains place, so the day is only marked drawn once it starts, which makes whoever is left count as benched.
     """
-    if settings.placement is not PlacementStrategy.AUTOMATIC:
-        return False
     drawn = False
     for day in days:
-        if day.cancelled or now < deadline_of(day, settings) or is_drawn(session, registration, day):
+        if day.cancelled or is_drawn(session, registration, day):
             continue
-        draw(session, registration, day, settings)
-        drawn = True
+        if settings.placement is PlacementStrategy.CAPTAINS_PICK:
+            if now >= day.starts_at:
+                upsert(session, ClashDraw(registration_id=registration.id or 0, day_id=day.id or 0))
+                drawn = True
+        elif now >= deadline_of(day, settings):
+            draw(session, registration, day, settings, propose=settings.placement is PlacementStrategy.APPROVAL)
+            drawn = True
     return drawn

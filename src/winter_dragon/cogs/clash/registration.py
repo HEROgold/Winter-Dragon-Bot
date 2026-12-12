@@ -42,6 +42,8 @@ class Confirmation(StrEnum):
     """What a listed member answered for one Clash day."""
 
     PENDING = "pending"
+    PROPOSED = "proposed"
+    """Placed by the draw, waiting for an organiser to approve."""
     CONFIRMED = "confirmed"
     DECLINED = "declined"
 

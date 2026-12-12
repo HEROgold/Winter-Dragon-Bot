@@ -27,6 +27,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy import Engine
     from wd_discord import ComponentInteraction
+    from wd_discord.permissions import Permissions
 
 GUILD = 77
 CHANNEL = 20
@@ -128,16 +129,23 @@ def refusal(client: RecordingClient) -> str:
     return client.interaction_responses()[-1]["data"]["content"]
 
 
-async def click(  # noqa: PLR0913 - the cog, what is pressed, who presses it and on which day, with any picked values
+async def click(  # noqa: PLR0913 - the cog, what is pressed, who presses it and on which day, with picked values and rights
     cog: ClashRegistrations,
     handler: Any,  # noqa: ANN401 - a component handler of the cog
     make: Callable[..., ComponentInteraction],
     user_id: int,
     day: int,
     values: list[str] | None = None,
+    *,
+    permissions: Permissions | None = None,
+    params: tuple[str, ...] = (),
 ) -> None:
-    """Have the member ``user_id`` press the button, or pick from the menu, ``handler`` of the day ``day``."""
-    await handler.invoke(cog, make(f"clash:{day}", user=asker(user_id), guild_id=GUILD, values=values), [str(day)])
+    """Have the member ``user_id`` press the button, or pick from the menu, ``handler`` of the day ``day``.
+
+    ``params`` follow the day in the handler's custom ID; ``permissions`` are the member's in the guild.
+    """
+    interaction = make(f"clash:{day}", user=asker(user_id), guild_id=GUILD, values=values, permissions=permissions)
+    await handler.invoke(cog, interaction, [str(day), *params])
 
 
 async def entered(
