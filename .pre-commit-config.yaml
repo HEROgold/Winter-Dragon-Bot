@@ -117,7 +117,7 @@ repos:
         name: uvx pyrefly check (strict, baselined)
         language: system
         entry: >-
-          uvx pyrefly check src wd-bot/src wd-cogs/src wd-config/src wd-core/src wd-db/src
+          uvx pyrefly@1.4.0 check src wd-bot/src wd-cogs/src wd-config/src wd-core/src wd-db/src
           wd-discord/src wd-errors/src wd-types/src --baseline pyrefly-baseline.json
         pass_filenames: false
         files: ^((src|wd-[a-z]+/src)/.*\.pyi?|pyrefly\.toml|pyrefly-baseline\.json)$

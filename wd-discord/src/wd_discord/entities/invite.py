@@ -11,7 +11,6 @@ lazy from wd_discord.resources.invite import Invite as InviteModel
 
 
 if TYPE_CHECKING:
-
     from wd_discord.audit import Reason
     from wd_discord.client import NetworkError
 
@@ -71,9 +70,9 @@ class Invite(Entity[InviteModel]):
 
         Doesn't write to the client's gateway :class:`~wd_discord.cache.StateCache`.
         """
-        return self._entity(await self.client.get(t"/invites/{self.code}", reuse_response=reuse_response), InviteModel, Invite)
+        return self._entity(await self.client.get(t"/invites/{self.code}", reuse_response=reuse_response), Invite)
 
     async def delete(self, *, reason: Reason = None) -> Invite | NetworkError:
         """DELETE /invites/{invite_code} - revoke the invite; needs MANAGE_CHANNELS on its channel, or MANAGE_GUILD."""
         result = await self.client.delete(t"/invites/{self.code}", headers=reason_headers(reason))
-        return self._entity(result, InviteModel, Invite)
+        return self._entity(result, Invite)

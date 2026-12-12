@@ -159,3 +159,10 @@ Drop the Incremental game's tables.
 - module names: revision: str, down_revision: str | None, branch_labels: str | None, depends_on: str | None
 - `upgrade() -> None` — Apply this revision.
 - `downgrade() -> None` — Undo this revision.
+
+## `winter_dragon.migrations.versions.2026_12_03_d4fbb0e37420_entity_model_type` — `src/winter_dragon/migrations/versions/2026_12_03_d4fbb0e37420_entity_model_type.py`
+entity model type.
+
+- module names: revision: str, down_revision: str | None, branch_labels: str | None, depends_on: str | None
+- `upgrade() -> None` — Apply this revision.
+- `downgrade() -> None` — Undo this revision.

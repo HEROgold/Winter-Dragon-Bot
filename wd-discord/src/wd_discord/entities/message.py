@@ -80,7 +80,7 @@ class BaseMessage(ClientBound):
 
         Doesn't write to the client's gateway :class:`~wd_discord.cache.StateCache`.
         """
-        return self._entity(await self.client.get(self._path, reuse_response=reuse_response), MessageModel, Message)
+        return self._entity(await self.client.get(self._path, reuse_response=reuse_response), Message)
 
     async def edit(
         self,
@@ -96,7 +96,7 @@ class BaseMessage(ClientBound):
         replace the message's attachments.
         """
         payload = message_data(content=content, embeds=embeds, components=components, files=files)
-        return self._entity(await self.client.patch(self._path, **request_body(payload, files)), MessageModel, Message)
+        return self._entity(await self.client.patch(self._path, **request_body(payload, files)), Message)
 
     async def delete(self, *, reason: Reason = None) -> NetworkError | None:
         """DELETE /channels/{channel_id}/messages/{message_id}; someone else's message needs MANAGE_MESSAGES."""
