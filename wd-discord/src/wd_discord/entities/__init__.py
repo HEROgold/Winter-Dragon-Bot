@@ -63,6 +63,7 @@ lazy from .presence import Presence
 lazy from .ready import Ready
 lazy from .resolved import Resolved
 lazy from .role import BaseRole, PartialRole, Role
+lazy from .scheduled_event import BaseScheduledEvent, PartialScheduledEvent, ScheduledEvent
 lazy from .user import BaseUser, CurrentUser, PartialUser, User, UserStore
 lazy from .voice import VoiceState
 
@@ -79,6 +80,7 @@ __all__ = [
     "BaseMember",
     "BaseMessage",
     "BaseRole",
+    "BaseScheduledEvent",
     "BaseUser",
     "BoundEvent",
     "Channel",
@@ -122,6 +124,7 @@ __all__ = [
     "PartialMember",
     "PartialMessage",
     "PartialRole",
+    "PartialScheduledEvent",
     "PartialUser",
     "PermissionOverwrite",
     "PermissionTarget",
@@ -134,6 +137,7 @@ __all__ = [
     "Ready",
     "Resolved",
     "Role",
+    "ScheduledEvent",
     "Sticker",
     "Store",
     "Team",
