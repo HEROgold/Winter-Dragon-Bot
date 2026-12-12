@@ -15,11 +15,11 @@ lazy from wd_types.clock import utc_now
 lazy from winter_dragon.cogs.riot.linking import LinkedAccount
 lazy from winter_dragon.cogs.team.models import Team
 
+from .registrar import Registrar
 lazy from .board import BoardControls, ReviewControls, review_panel
 lazy from .cog import is_organiser
 lazy from .placement import approve, movable, open_entry_of, swap, take, waiting
 lazy from .pool import is_in_team, join_pool, leave_pool, pool_member
-lazy from .registrar import Registrar
 lazy from .registration import (
     ClashRegistration,
     Confirmation,

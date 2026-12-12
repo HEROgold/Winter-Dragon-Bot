@@ -62,6 +62,8 @@ class PlacementRule(StrEnum):
 
     KEEP_TEAMS = "keep_teams"
     BENCH_FIRST = "bench_first"
+    PAIR_RESULTS = "pair_results"
+    OFFICIAL_RANK = "official_rank"
 
     @property
     def column(self) -> str:
@@ -76,6 +78,10 @@ class PlacementRule(StrEnum):
                 return "Keep a captain's confirmed members together"
             case PlacementRule.BENCH_FIRST:
                 return "Place the member benched longest first"
+            case PlacementRule.PAIR_RESULTS:
+                return "Prefer members who won games together"
+            case PlacementRule.OFFICIAL_RANK:
+                return "Prefer members of a similar official rank"
 
     @property
     def description(self) -> str:
@@ -85,6 +91,10 @@ class PlacementRule(StrEnum):
                 return "Pool members fill a team's open spots. Off, a team short of five is drawn again with the pool."
             case PlacementRule.BENCH_FIRST:
                 return "Members who sat out the most Clash weeks are placed first. Off, the order is first come, first placed."
+            case PlacementRule.PAIR_RESULTS:
+                return "Among equally benched members, the draw prefers those who won more of the games they played together."
+            case PlacementRule.OFFICIAL_RANK:
+                return "After that, it prefers members whose official Riot rank is close to their team's."
 
 
 class GuildClashSettings(DiscordKeyedModel, table=True):
@@ -117,6 +127,10 @@ class GuildClashSettings(DiscordKeyedModel, table=True):
     """Placement rule: a captain's confirmed members stay together, and the pool fills their open spots."""
     bench_first: bool = True
     """Placement rule: the member benched for the most Clash weeks is placed first."""
+    pair_results: bool = True
+    """Placement rule: among equally benched members, those who won games together are placed together."""
+    official_rank: bool = True
+    """Placement rule: among those, members of a similar official rank are placed together."""
 
     def rule_on(self, rule: PlacementRule) -> bool:
         """Whether the guild follows ``rule``."""

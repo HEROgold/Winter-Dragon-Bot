@@ -319,3 +319,141 @@ def test_a_member_benched_in_a_row_has_a_bench_count_that_resets_when_they_play(
         counts = {user: bench_count(session, user, day.starts_at) for user in (10, 11, 12, 13)}
 
     assert counts == {10: 2, 11: 0, 12: 0, 13: 0}
+
+
+def _seed_pair(engine: Engine, a: int, b: int, games: int, wins: int) -> None:
+    from winter_dragon.cogs.clash.pairs import PairQueue, PairResult  # noqa: PLC0415
+
+    with Session(engine) as session:
+        session.add(PairResult(user_a=min(a, b), user_b=max(a, b), queue=PairQueue.SOLO_DUO, games=games, wins=wins))
+        session.commit()
+
+
+def _seed_rank(engine: Engine, user: int, tier: str, division: str = "II") -> None:
+    from winter_dragon.cogs.clash.pairs import OfficialRank  # noqa: PLC0415
+
+    with Session(engine) as session:
+        session.add(OfficialRank(user_id=user, tier=tier, division=division))
+        session.commit()
+
+
+async def _drawn_team(
+    engine: Engine,
+    registrations: ClashRegistrations,
+    make: ComponentInteractionFactory,
+    first: int,
+) -> set[int]:
+    await posted(registrations)
+    await _pool(registrations, make, first, POOL)
+    await registrations.check(AT_DEADLINE)
+    with Session(engine) as session:
+        [entry] = [entry for entry in session.exec(alive(ClashEntry)) if entry.day_id == first]
+    return _placed(engine, entry.id or 0)
+
+
+async def test_pair_results_break_ties_in_the_bench_count(
+    engine: Engine,
+    registrations: ClashRegistrations,
+    clash_days: tuple[int, int],
+    make_component_interaction: ComponentInteractionFactory,
+) -> None:
+    first, _ = clash_days
+    _join_all(engine, POOL)
+    for other in (11, 12, 13, 14, 15):
+        _seed_pair(engine, 10, other, 4, 4 if other == 15 else (0 if other == 11 else 2))
+
+    placed = await _drawn_team(engine, registrations, make_component_interaction, first)
+
+    assert placed == {10, 15, 12, 13, 14}
+
+
+async def test_without_the_pair_rule_the_results_are_ignored(
+    engine: Engine,
+    registrations: ClashRegistrations,
+    clash_days: tuple[int, int],
+    make_component_interaction: ComponentInteractionFactory,
+) -> None:
+    first, _ = clash_days
+    with Session(engine) as session:
+        change_settings(session, GUILD, pair_results=False)
+        session.commit()
+    _join_all(engine, POOL)
+    _seed_pair(engine, 10, 11, 4, 0)
+    _seed_pair(engine, 10, 15, 4, 4)
+
+    assert await _drawn_team(engine, registrations, make_component_interaction, first) == {10, 11, 12, 13, 14}
+
+
+async def test_the_bench_count_still_comes_before_the_pair_results(
+    engine: Engine,
+    registrations: ClashRegistrations,
+    clash_days: tuple[int, int],
+    make_component_interaction: ComponentInteractionFactory,
+) -> None:
+    first, _ = clash_days
+    _join_all(engine, POOL)
+    seed_history(engine, 15, False)
+    for other in (10, 11, 12, 13, 14):
+        _seed_pair(engine, 15, other, 4, 0)
+        _seed_pair(engine, 10, other, 4, 4)
+
+    assert 15 in await _drawn_team(engine, registrations, make_component_interaction, first)
+
+
+async def test_official_rank_breaks_ties_after_the_pair_results(
+    engine: Engine,
+    registrations: ClashRegistrations,
+    clash_days: tuple[int, int],
+    make_component_interaction: ComponentInteractionFactory,
+) -> None:
+    first, _ = clash_days
+    _join_all(engine, POOL)
+    for user in (10, 11, 12, 13, 15):
+        _seed_rank(engine, user, "GOLD")
+    _seed_rank(engine, 14, "IRON", "IV")
+
+    placed = await _drawn_team(engine, registrations, make_component_interaction, first)
+
+    assert placed == {10, 11, 12, 13, 15}
+
+
+async def test_without_the_rank_rule_the_official_rank_is_ignored(
+    engine: Engine,
+    registrations: ClashRegistrations,
+    clash_days: tuple[int, int],
+    make_component_interaction: ComponentInteractionFactory,
+) -> None:
+    first, _ = clash_days
+    with Session(engine) as session:
+        change_settings(session, GUILD, official_rank=False)
+        session.commit()
+    _join_all(engine, POOL)
+    for user in (10, 11, 12, 13, 15):
+        _seed_rank(engine, user, "GOLD")
+    _seed_rank(engine, 14, "IRON", "IV")
+
+    assert await _drawn_team(engine, registrations, make_component_interaction, first) == {10, 11, 12, 13, 14}
+
+
+async def test_pair_results_with_a_teams_members_pick_who_fills_its_open_spot(
+    engine: Engine,
+    registrations: ClashRegistrations,
+    clash_days: tuple[int, int],
+    make_component_interaction: ComponentInteractionFactory,
+) -> None:
+    first, _ = clash_days
+    link(engine, SECOND, name="Second")
+    _join_all(engine, [10, 11, 12, 13])
+    await entered(engine, registrations, make_component_interaction, first, CAPTAIN, SECOND)
+    for member in (CAPTAIN, SECOND):
+        await click(registrations, ClashRegistrations.confirm_button, make_component_interaction, member, first)
+    _seed_pair(engine, CAPTAIN, 13, 6, 6)
+    _seed_pair(engine, CAPTAIN, 12, 6, 0)
+    await _pool(registrations, make_component_interaction, first, [12, 10, 11, 13])
+
+    await registrations.check(AT_DEADLINE)
+
+    with Session(engine) as session:
+        entry = session.exec(alive(ClashEntry)).first()
+        assert entry is not None
+    assert _placed(engine, entry.id or 0) == {CAPTAIN, SECOND, 13, 10, 11}

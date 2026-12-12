@@ -105,9 +105,35 @@ class CollectionOptOut(LifecycleModel, table=True):
     user_id: int = Field(sa_type=BigInteger)
 
 
+class OfficialRank(LifecycleModel, table=True):
+    """The tier and division Riot lists a member at in ranked, as league-v4 names them. It is not a rating the bot computes."""
+
+    ownership: ClassVar[Ownership] = Ownership(member="user_id")
+    natural_key: ClassVar[tuple[str, ...]] = ("user_id",)
+
+    user_id: int = Field(sa_type=BigInteger)
+    tier: str
+    """Riot's tier, such as ``GOLD``."""
+    division: str = ""
+    """Riot's division, such as ``II``; empty from Master up."""
+
+
+TIERS = ("IRON", "BRONZE", "SILVER", "GOLD", "PLATINUM", "EMERALD", "DIAMOND", "MASTER", "GRANDMASTER", "CHALLENGER")
+DIVISIONS = ("IV", "III", "II", "I")
+SOLO_DUO_LEAGUE = "RANKED_SOLO_5x5"
+STEPS_PER_TIER = len(DIVISIONS)
+
+
+def rank_step(tier: str, division: str) -> int | None:
+    """Return the ladder step of ``tier`` and ``division``, only to tell how far two ranks are apart."""
+    if tier not in TIERS:
+        return None
+    return TIERS.index(tier) * STEPS_PER_TIER + (DIVISIONS.index(division) if division in DIVISIONS else 0)
+
+
 DataCategory(
     "Clash player data",
-    (PairResult, CollectionOptOut),
+    (PairResult, CollectionOptOut, OfficialRank),
     note=(
         "Winter Dragon counts the games you and other linked members won together, per queue, to place teams. "
         "Deleting this data doesn't stop the collection; turn it off on the Riot accounts page."
@@ -218,6 +244,66 @@ def store_pairs(session: Session, totals: Mapping[PairKey, Tally]) -> bool:
             changed = True
     session.flush()
     return changed
+
+
+async def collect_ranks(
+    riot: RiotApi,
+    accounts: Sequence[LinkedAccount],
+    budget: Budget,
+    reading: Collection[int],
+) -> dict[int, tuple[str, str]]:
+    """Read the ranked solo/duo tier and division of the members in ``reading``; return the best of each, by member.
+
+    A member without a ranked entry in any account is left out.
+    """
+    best: dict[int, tuple[int, tuple[str, str]]] = {}
+    for account in accounts:
+        if account.user_id not in reading or not budget.spend():
+            continue
+        entries = await riot.league_entries(account.platform, account.puuid)
+        if isinstance(entries, RiotUnavailable):
+            continue
+        for entry in entries:
+            step = rank_step(entry.tier, entry.rank) if entry.queue_type == SOLO_DUO_LEAGUE else None
+            if step is not None and (account.user_id not in best or step > best[account.user_id][0]):
+                best[account.user_id] = (step, (entry.tier, entry.rank))
+    return {user: rank for user, (_, rank) in best.items()}
+
+
+def store_ranks(session: Session, ranks: Mapping[int, tuple[str, str]]) -> bool:
+    """Replace the stored ranks of the members in ``ranks``; return whether anything changed."""
+    changed = False
+    for user_id, (tier, division) in ranks.items():
+        row = session.exec(alive(OfficialRank).where(OfficialRank.user_id == user_id)).first()
+        if row is None:
+            session.add(OfficialRank(user_id=user_id, tier=tier, division=division))
+            changed = True
+        elif (row.tier, row.division) != (tier, division):
+            row.tier, row.division = tier, division
+            session.add(row)
+            changed = True
+    session.flush()
+    return changed
+
+
+def ranks_of(session: Session, users: Collection[int]) -> dict[int, int]:
+    """Return the ladder step of each of ``users`` Riot lists a rank for."""
+    steps: dict[int, int] = {}
+    for row in session.exec(alive(OfficialRank).where(col(OfficialRank.user_id).in_(users))):
+        step = rank_step(row.tier, row.division)
+        if step is not None:
+            steps[row.user_id] = step
+    return steps
+
+
+def pair_totals(session: Session, users: Collection[int]) -> dict[tuple[int, int], Tally]:
+    """Return the games and wins of each pair among ``users``, over all queues, by the smaller ID first."""
+    totals: dict[tuple[int, int], Tally] = {}
+    wanted = col(PairResult.user_a).in_(users), col(PairResult.user_b).in_(users)
+    for row in session.exec(alive(PairResult).where(*wanted)):
+        games, wins = totals.get((row.user_a, row.user_b), (0, 0))
+        totals[row.user_a, row.user_b] = (games + row.games, wins + row.wins)
+    return totals
 
 
 def results_with(session: Session, user_id: int, others: Iterable[int]) -> dict[int, Tally]:
