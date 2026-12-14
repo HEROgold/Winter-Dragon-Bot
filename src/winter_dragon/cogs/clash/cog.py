@@ -48,12 +48,13 @@ if TYPE_CHECKING:
     lazy from .settings import GuildClashSettings
 
 
+YOUR_DATA_PAGE = "/me"
+"""The dashboard page that lists and deletes what the bot stores about a member."""
 LINK_MESSAGE = (
-    "Link your Riot account on the dashboard, through the Riot connection on your Discord profile or with a profile "
-    "icon. Linking opts you in to Winter Dragon collecting the account's Clash and ranked data; to opt out, unlink it "
-    "there or delete its data on Your data."
+    "Link your Riot account on the dashboard. Linking allows Winter Dragon to collect the account's Clash and ranked "
+    "data; to opt out, unlink it or delete the data on [Your data]({your_data})."
 )
-"""The reply to /clash link, above the button; it says what linking consents to and how to opt out."""
+"""The reply to /clash link, above the button; it says what linking consents to and links where to opt out."""
 
 PICKED_COLUMNS = {
     Setting.CHANNEL: "channel_id",
@@ -114,10 +115,11 @@ class Clash(GroupCog, name="clash", description="League of Legends Clash"):
         """Reply with a button that opens the dashboard's Riot accounts page."""
         dashboard = str(Settings.dashboard_url).rstrip("/")
         if not dashboard.startswith(("https://", "http://")):
-            msg = "The dashboard isn't set up, so Riot accounts can't be linked yet."
+            msg = "The bot's owner hasn't set the dashboard's address yet, so Riot accounts can't be linked."
             raise Refused(msg)
         button = Button(style=ButtonStyle.LINK, label="Link a Riot account", url=f"{dashboard}{LINKING_PAGE}")
-        await interaction.respond(LINK_MESSAGE, components=[ActionRow(components=[button])], ephemeral=True)
+        message = LINK_MESSAGE.format(your_data=f"{dashboard}{YOUR_DATA_PAGE}")
+        await interaction.respond(message, components=[ActionRow(components=[button])], ephemeral=True)
 
     @Cog.command(
         name="setup",

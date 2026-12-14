@@ -251,7 +251,7 @@ One Clash of the schedule list, with where it is and whether the guild skips it.
 ## `winter_dragon.cogs.clash.cog` — `src/winter_dragon/cogs/clash/cog.py`
 The /clash command group: linking Riot accounts, and the settings panel a guild's Clash is run from.
 
-- module names: LINK_MESSAGE, PICKED_COLUMNS, FORM_SETTINGS, HOURS_INPUT, PATTERN_INPUT, BANNER_INPUT
+- module names: YOUR_DATA_PAGE, LINK_MESSAGE, PICKED_COLUMNS, FORM_SETTINGS, HOURS_INPUT, PATTERN_INPUT, BANNER_INPUT
 - `is_organiser(interaction: AnyInteraction, settings: GuildClashSettings) -> bool` — Whether the member behind ``interaction`` organises Clash: they may manage the server, or hold the organiser role.
 
 ### `class Clash(GroupCog, name='clash', description='League of Legends Clash')`

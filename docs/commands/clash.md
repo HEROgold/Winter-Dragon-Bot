@@ -29,7 +29,7 @@ It takes no options.
 
     The bot answers with a message; only you see it:
 
-    > Link your Riot account on the dashboard, through the Riot connection on your Discord profile or with a profile icon. Linking opts you in to Winter Dragon collecting the account's Clash and ranked data; to opt out, unlink it there or delete its data on Your data.
+    > Link your Riot account on the dashboard. Linking allows Winter Dragon to collect the account's Clash and ranked data; to opt out, unlink it or delete the data on Your data (a link to the dashboard's Your data page).
     > [Link a Riot account] (a button that opens the dashboard's Riot accounts page)
 
 ## /clash schedule {#schedule}
