@@ -1,19 +1,19 @@
 """The registration board's cog: posts boards, applies the deadline, and answers the board's buttons."""
 
-lazy from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING
 
+from wd_bot.cogs import Cog
 lazy from sqlalchemy import or_
 lazy from sqlmodel import Session, col
-lazy from wd_bot.cogs import Cog
 lazy from wd_db.extension.lifecycle import alive, alive_by_id
-lazy from wd_discord import ComponentInteraction  # noqa: TC002 - wd_bot reads the handler's interaction type at runtime
+lazy from wd_discord import ComponentInteraction
 lazy from wd_discord.components import ActionRow, SelectOption, StringSelect
 lazy from wd_discord.snowflake import Snowflake
 lazy from wd_errors import Refused
 lazy from wd_types.clock import utc_now
 
+from winter_dragon.cogs.riot.settings import NeedsRiot
 lazy from winter_dragon.cogs.riot.linking import LinkedAccount
-lazy from winter_dragon.cogs.riot.settings import NeedsRiot
 lazy from winter_dragon.cogs.team.models import Team
 
 from .registrar import Registrar

@@ -1,15 +1,15 @@
 """Keeps the Clash days Riot lists, and has each guild that turned its schedule on announce them."""
 
-lazy from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING
 
+from wd_bot.cogs import Cog
 lazy from sqlmodel import Session
-lazy from wd_bot.cogs import Cog
 lazy from wd_db.extension.lifecycle import alive
 lazy from wd_discord.snowflake import Snowflake
 lazy from wd_types.clock import utc_now
 
+from winter_dragon.cogs.riot.settings import NeedsRiot
 lazy from winter_dragon.cogs.riot.client import RiotClient, RiotUnavailable
-lazy from winter_dragon.cogs.riot.settings import NeedsRiot
 
 lazy from .announce import Announcer
 lazy from .schedule import ScheduleSettings, guild_platforms, store_days

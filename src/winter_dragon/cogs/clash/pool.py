@@ -15,9 +15,9 @@ from wd_db.extension.lifecycle import LifecycleModel, Ownership, Through
 lazy from wd_db.extension.lifecycle import alive, soft_delete, upsert
 lazy from wd_discord.snowflake import Snowflake
 
+from winter_dragon.data_categories import DataCategory
 lazy from winter_dragon.cogs.team.models import TeamOrigin
 lazy from winter_dragon.cogs.team.service import create_temporary_teams
-lazy from winter_dragon.data_categories import DataCategory
 
 from .pairs import pair_totals, ranks_of
 from .registration import (

@@ -9,12 +9,12 @@ when Riot doesn't know what was asked for. Calls go to the platform or regional 
 lazy from typing import TYPE_CHECKING, Protocol, Self
 lazy from urllib.parse import quote
 
+from herogold.errors import with_known_exception
+from herogold.log import LoggerMixin
 from pydantic import TypeAdapter
-lazy from herogold.errors import with_known_exception
-lazy from herogold.log import LoggerMixin
+from wd_errors import BaseError
 lazy from httpxyz import AsyncClient, RequestError
 lazy from pydantic import ValidationError
-lazy from wd_errors import BaseError
 
 # The adapters below are built when the module loads, so these imports can't be lazy.
 from winter_dragon.cogs.riot.api import (
