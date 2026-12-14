@@ -230,7 +230,7 @@ The messages Clash shows: the setup panel and the pickers its Change buttons ope
 - `day_name(clash: Clash, day: ClashDay, settings: GuildClashSettings) -> str` — Return the name the guild's naming pattern gives ``day`` of ``clash``.
 - `event_name(name: str, *, cancelled: bool) -> str` — Return ``name`` as a Discord event is called, cut to Discord's limit; a cancelled day's starts with its mark.
 - `clash_post(clash: Clash, settings: GuildClashSettings, *, show_region: bool) -> Container` — Return the message announcing ``clash``: its name, banner, and each day with its lock-in and start.
-- `schedule_card(entries: Sequence[ScheduleEntry], settings: GuildClashSettings, skip: ComponentHandler, *, organiser: bool) -> Container` — Return the list of the season's Clashes: done ones, the one on now, and the ones to come.
+- `schedule_card(entries: Sequence[ScheduleEntry], settings: GuildClashSettings, skip: ComponentHandler, *, organiser: bool, linked: bool=True) -> Container` — Return the list of the season's Clashes: done ones, the one on now, and the ones to come.
 
 ### `class Setting(StrEnum)`
 One setting of the setup panel; it's part of its Change button's custom ID.
@@ -261,6 +261,7 @@ Cog for League of Legends Clash.
 - `@Cog.command async link(interaction: CommandInteraction) -> None` — Reply with a card whose button opens the dashboard's Riot accounts page.
 - `@Cog.command async setup(interaction: GuildCommandInteraction) -> None` — Show the guild's Clash settings, each with a button to change it.
 - `@Cog.command async schedule(interaction: GuildCommandInteraction) -> None` — Show the season's Clashes, each done, on now or to come; an organiser can skip one that is to come.
+- `riot() -> RiotClient` — Return the client the cog asks Riot with; tests replace it with a fake.
 - `@Cog.component async skip_button(interaction: ComponentInteraction, day_id: str) -> None` — Skip the Clash the button names, or take its skip back; only organisers may, and only before it begins.
 - `@Cog.component async change_button(interaction: ComponentInteraction, setting: str) -> None` — Flip a toggle, or open the menu or form that changes the setting the clicked button names.
 - `@Cog.component async pick_menu(interaction: ComponentInteraction, setting: str) -> None` — Store the channel, role or strategy chosen from a picker, and show the panel again.
@@ -493,6 +494,8 @@ The Clash schedule: the Clash days Riot lists, and what a guild posts and makes 
 - `clash_title(name_key: str) -> str` — Return the name Riot's ``name_key`` stands for: ``worlds`` is ``Worlds Clash``, ``bard_cup`` is ``Bard Cup``.
 - `group_clashes(days: Iterable[ClashDay]) -> list[Clash]` — Return ``days`` grouped into Clashes: days on one platform with one name and theme, starting close together.
 - `store_days(session: Session, platform: Platform, tournaments: Iterable[ClashTournament]) -> list[ClashDay]` — Store the Clash days ``tournaments`` list on ``platform``, updating those stored before; return them. The caller commits.
+- `stale_platforms(session: Session, platforms: Iterable[Platform], now: datetime) -> list[Platform]` — Return those of ``platforms`` whose Clashes weren't read from Riot within :attr:`ScheduleSettings.check_hours`.
+- `async fetch_days(bind: Engine | Connection, riot: Callable[[], RiotApi], platforms: Iterable[Platform], now: datetime) -> dict[Platform, RiotUnavailable]` — Read the Clashes of each of ``platforms`` not read lately from Riot, and store their days.
 - `open_clashes(session: Session, platforms: Iterable[Platform], now: datetime) -> list[Clash]` — Return the Clashes stored on ``platforms`` that aren't over at ``now``, earliest first.
 - `next_day(session: Session, now: datetime) -> ClashDay | None` — Return the next Clash day that starts after ``now`` and isn't cancelled, on any platform.
 - `digest(text: str) -> str` — Return a short digest of ``text``, to tell when what a post shows changed.
@@ -511,13 +514,18 @@ The Clash schedule: the Clash days Riot lists, and what a guild posts and makes 
 ### `class ScheduleSettings`
 Settings for the Clash schedule, in its ``cogs.ini`` section.
 
-- attributes: check_hours, event_hours, same_clash_days, done_shown, location
+- attributes: check_hours, tick_minutes, event_hours, same_clash_days, done_shown, location
 
 ### `class ClashDay(LifecycleModel, table=True)`
 One Clash day as Riot lists it on a platform; shared data, owned by no guild.
 
 - fields: natural_key: ClassVar[tuple[str, ...]], riot_id: int, platform: Platform, theme_id: int, name_key: str,
   name_key_secondary: str, lock_in_at: datetime, starts_at: datetime, cancelled: bool
+
+### `class ScheduleFetch(LifecycleModel, table=True)`
+When the bot last read a platform's Clashes from Riot; shared data, owned by no guild.
+
+- fields: natural_key: ClassVar[tuple[str, ...]], platform: Platform, fetched_at: datetime
 
 ### `class ClashPost(LifecycleModel, table=True)`
 A guild's message announcing one Clash, edited as its days change.
@@ -560,9 +568,8 @@ Asks Riot which Clashes are on for every guild that uses Clash, then has each gu
 
 - `@property announcer -> Announcer` — What posts and makes the guilds' Clashes.
 - `riot() -> RiotClient` — Return the client the bot asks Riot with; tests replace it with a fake.
-- `@Cog.periodic async check_schedule() -> None` — Fetch the Clash days of every platform a scheduled guild's members play on, then announce them.
-- `async check(now: datetime) -> None` — Run one check as of ``now``: fetch days for every guild that uses Clash, announce in those with a schedule.
-- `async fetch_days(platforms: Collection[Platform]) -> None` — Ask Riot for each platform's Clashes and store their days; a platform Riot can't answer keeps its stored days.
+- `@Cog.periodic async check_schedule() -> None` — Fetch the Clash days of the platforms a Clash guild's members play on, when stale, then announce them.
+- `async check(now: datetime) -> None` — Run one check as of ``now``: fetch stale days for every guild that uses Clash, announce in those with a schedule.
 
 ## `winter_dragon.cogs.clash.settings` — `src/winter_dragon/cogs/clash/settings.py`
 A guild's Clash settings: which parts of Clash it uses, where posts go, who organises, and how posts look.

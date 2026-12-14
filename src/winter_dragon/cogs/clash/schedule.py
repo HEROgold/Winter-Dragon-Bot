@@ -19,26 +19,30 @@ from wd_db.extension.lifecycle import LifecycleModel, Ownership
 lazy from wd_db.extension.lifecycle import alive, alive_by_id, soft_delete, upsert
 lazy from wd_discord import is_network_error
 
+lazy from winter_dragon.cogs.riot.client import RiotUnavailable
 lazy from winter_dragon.cogs.riot.linking import LinkedAccount
 lazy from winter_dragon.cogs.riot.routing import Platform
 lazy from winter_dragon.config import CogConfig
 
 
 if TYPE_CHECKING:
-    lazy from collections.abc import Iterable, Sequence
+    lazy from collections.abc import Callable, Iterable, Sequence
 
     lazy from sqlalchemy import Connection, Engine
     lazy from wd_discord.client import Client
     lazy from wd_discord.snowflake import Snowflake
 
     lazy from winter_dragon.cogs.riot.api import ClashTournament
+    lazy from winter_dragon.cogs.riot.client import RiotApi
 
 
 class ScheduleSettings:
     """Settings for the Clash schedule, in its ``cogs.ini`` section."""
 
     check_hours = CogConfig(24)
-    """Hours between asking Riot which Clashes are on; a cancelled Clash day shows up at the next check."""
+    """Hours before a platform's Clashes are asked of Riot again; a cancelled Clash day shows up at the next ask."""
+    tick_minutes = CogConfig(15)
+    """Minutes between schedule checks; each asks Riot only about platforms not asked within :attr:`check_hours`."""
     event_hours = CogConfig(5)
     """How many hours a Clash day's Discord event lasts; Discord needs an end time, and Riot gives none."""
     same_clash_days = CogConfig(3)
@@ -77,6 +81,15 @@ class ClashDay(LifecycleModel, table=True):
     """When the day starts: the first of its phases' start times."""
     cancelled: bool = False
     """Whether Riot called the day off: every phase is cancelled."""
+
+
+class ScheduleFetch(LifecycleModel, table=True):
+    """When the bot last read a platform's Clashes from Riot; shared data, owned by no guild."""
+
+    natural_key: ClassVar[tuple[str, ...]] = ("platform",)
+
+    platform: Platform
+    fetched_at: datetime = Field(sa_type=AwareDateTime)
 
 
 class ClashPost(LifecycleModel, table=True):
@@ -210,6 +223,41 @@ def store_days(session: Session, platform: Platform, tournaments: Iterable[Clash
         stored.append(upsert(session, fresh, update))
     session.flush()
     return stored
+
+
+def stale_platforms(session: Session, platforms: Iterable[Platform], now: datetime) -> list[Platform]:
+    """Return those of ``platforms`` whose Clashes weren't read from Riot within :attr:`ScheduleSettings.check_hours`."""
+    fresh_since = now - timedelta(hours=ScheduleSettings.check_hours)
+    fresh = {row.platform for row in session.exec(alive(ScheduleFetch)) if row.fetched_at > fresh_since}
+    return sorted(set(platforms) - fresh)
+
+
+async def fetch_days(
+    bind: Engine | Connection,
+    riot: Callable[[], RiotApi],
+    platforms: Iterable[Platform],
+    now: datetime,
+) -> dict[Platform, RiotUnavailable]:
+    """Read the Clashes of each of ``platforms`` not read lately from Riot, and store their days.
+
+    Return why Riot couldn't answer, by platform; such a platform keeps its stored days and is asked again next time.
+    """
+    with Session(bind) as session:
+        stale = stale_platforms(session, platforms, now)
+    failed: dict[Platform, RiotUnavailable] = {}
+    if not stale:
+        return failed
+    async with riot() as client:
+        for platform in stale:
+            listed = await client.clash_tournaments(platform)
+            if isinstance(listed, RiotUnavailable):
+                failed[platform] = listed
+                continue
+            with Session(bind) as session:
+                store_days(session, platform, listed)
+                upsert(session, ScheduleFetch(platform=platform, fetched_at=now))
+                session.commit()
+    return failed
 
 
 def open_clashes(session: Session, platforms: Iterable[Platform], now: datetime) -> list[Clash]:

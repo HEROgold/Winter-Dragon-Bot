@@ -134,7 +134,7 @@ def when(moment: datetime, settings: GuildClashSettings) -> str:
 def next_clash_line(day: ClashDay | None, settings: GuildClashSettings) -> str:
     """Return the line telling which Clash day the bot found next, or that it found none."""
     if day is None:
-        return "No Clash found yet. The bot asks Riot every day."
+        return "No Clash found yet. The bot reads Riot's schedule for the servers your members' linked accounts play on."
     name = clash_day_name(settings.naming_pattern, clash_title(day.name_key), _day_number(day))
     return f"Next Clash found: **{name}** on {day.platform.label}, starts {when(day.starts_at, settings)}."
 
@@ -358,13 +358,21 @@ def schedule_card(
     skip: ComponentHandler,
     *,
     organiser: bool,
+    linked: bool = True,
 ) -> Container:
     """Return the list of the season's Clashes: done ones, the one on now, and the ones to come.
 
-    An organiser gets a Skip button on each upcoming Clash, and Restore on one already skipped.
+    An organiser gets a Skip button on each upcoming Clash, and Restore on one already skipped. With no Clash to list,
+    the card says why: ``linked`` tells whether any member here linked a Riot account, which names the servers to read.
     """
     if not entries:
-        return card(Tone.WAIT, block("## Clash schedule", "No Clash found yet. The bot asks Riot every day."))
+        why = (
+            "Riot lists no Clash on your members' servers right now."
+            if linked
+            else "No member here linked a Riot account, so the bot doesn't know which server to read. Link one with "
+            "/clash link."
+        )
+        return card(Tone.WAIT, block("## Clash schedule", f"No Clash found yet. {why}"))
     show_region = len({entry.clash.platform for entry in entries}) > 1
     body: list[TextDisplay | Section] = [block("## Clash schedule")]
     for entry in entries:

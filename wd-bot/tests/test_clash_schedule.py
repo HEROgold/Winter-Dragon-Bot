@@ -21,6 +21,7 @@ from winter_dragon.cogs.clash.schedule import (
     ScheduleSettings,
     SkippedClash,
     clash_title,
+    fetch_days,
     group_clashes,
     open_clashes,
     store_days,
@@ -301,6 +302,43 @@ async def test_a_cancelled_day_updates_its_post_and_its_event_once(
     assert len(_posts(discord)) == 1
 
 
+async def test_a_region_asked_within_check_hours_is_not_asked_again(
+    engine: Engine,
+    riot: FakeRiotClient,
+    discord: RecordingClient,
+) -> None:
+    _link(engine, 3, Platform.EUW1)
+    _enable(engine)
+    cog = _cog(engine, discord, riot)
+    await cog.check(NOW)
+    riot.tournaments[Platform.EUW1] = _worlds(cancelled_day_two=True)
+    discord.reply("PATCH", f"/channels/{CHANNEL}/messages/900", message_json(id="900", channel_id=str(CHANNEL)))
+    discord.reply("PATCH", f"/guilds/{GUILD}/scheduled-events/502", _event_json(502, status=4))
+
+    await cog.check(NOW + timedelta(hours=ScheduleSettings.check_hours - 1))
+    assert discord.requests_to("PATCH", f"/channels/{CHANNEL}/messages/900") == []
+
+    await cog.check(NOW + timedelta(hours=ScheduleSettings.check_hours))
+    assert len(discord.requests_to("PATCH", f"/channels/{CHANNEL}/messages/900")) == 1
+
+
+async def test_a_region_linked_after_a_check_is_announced_at_the_next_tick(
+    engine: Engine,
+    riot: FakeRiotClient,
+    discord: RecordingClient,
+) -> None:
+    _enable(engine)
+    cog = _cog(engine, discord, riot)
+    await cog.check(NOW)
+    assert _posts(discord) == []
+
+    _link(engine, 3, Platform.EUW1)
+    await cog.check(NOW + timedelta(minutes=ScheduleSettings.tick_minutes))
+
+    assert len(_posts(discord)) == 1
+    assert ClashSchedule.check_schedule.interval() == ScheduleSettings.tick_minutes * 60
+
+
 async def test_names_follow_the_guilds_pattern_and_times_its_timestamp_setting(
     engine: Engine,
     riot: FakeRiotClient,
@@ -550,7 +588,25 @@ async def test_the_schedule_says_when_nothing_is_known(
         [],
     )
 
-    assert "No Clash found yet" in _texts(_last_card(discord))
+    text = _texts(_last_card(discord))
+    assert "No Clash found yet" in text
+    assert "/clash link" in text
+
+
+async def test_the_schedule_asks_riot_about_a_region_not_asked_yet(
+    engine: Engine,
+    riot: FakeRiotClient,
+    make_interaction: InteractionFactory,
+    discord: RecordingClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _link(engine, 3, Platform.EUW1)
+    cog = _clash_cog(engine, discord, monkeypatch)
+    cog.riot = lambda: riot  # type: ignore[method-assign]
+
+    await Clash.schedule.invoke(cog, make_interaction("schedule", guild_id=GUILD, permissions=MANAGER), [])
+
+    assert "Worlds Clash" in _texts(_last_card(discord))
 
 
 @pytest.mark.parametrize(
@@ -644,7 +700,7 @@ async def test_a_skipped_clash_gets_no_post_or_event_at_later_checks(
     _link(engine, 3, Platform.EUW1)
     _enable(engine)
     cog = _cog(engine, discord, riot)
-    await cog.fetch_days({Platform.EUW1})
+    await fetch_days(engine, lambda: riot, {Platform.EUW1}, NOW)
     with Session(engine) as session:
         zeri = next(day for day in session.exec(alive(ClashDay)) if day.name_key == "zeri" and day.riot_id == 31)
         session.add(SkippedClash(guild_id=GUILD, first_day_id=zeri.id or 0))
