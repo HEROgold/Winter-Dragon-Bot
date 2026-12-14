@@ -261,7 +261,7 @@ Cog for League of Legends Clash.
 - `@Cog.command async link(interaction: CommandInteraction) -> None` — Reply with a card whose button opens the dashboard's Riot accounts page.
 - `@Cog.command async setup(interaction: GuildCommandInteraction) -> None` — Show the guild's Clash settings, each with a button to change it.
 - `@Cog.command async schedule(interaction: GuildCommandInteraction) -> None` — Show the season's Clashes, each done, on now or to come; an organiser can skip one that is to come.
-- `riot() -> RiotClient` — Return the client the cog asks Riot with; tests replace it with a fake.
+- `riot() -> RiotApi` — Return the client the cog asks Riot with; tests replace it with a fake.
 - `@Cog.component async skip_button(interaction: ComponentInteraction, day_id: str) -> None` — Skip the Clash the button names, or take its skip back; only organisers may, and only before it begins.
 - `@Cog.component async change_button(interaction: ComponentInteraction, setting: str) -> None` — Flip a toggle, or open the menu or form that changes the setting the clicked button names.
 - `@Cog.component async pick_menu(interaction: ComponentInteraction, setting: str) -> None` — Store the channel, role or strategy chosen from a picker, and show the panel again.
@@ -567,7 +567,7 @@ Keeps the Clash days Riot lists, and has each guild that turned its schedule on 
 Asks Riot which Clashes are on for every guild that uses Clash, then has each guild with its schedule on announce them.
 
 - `@property announcer -> Announcer` — What posts and makes the guilds' Clashes.
-- `riot() -> RiotClient` — Return the client the bot asks Riot with; tests replace it with a fake.
+- `riot() -> RiotApi` — Return the client the bot asks Riot with; tests replace it with a fake.
 - `@Cog.periodic async check_schedule() -> None` — Fetch the Clash days of the platforms a Clash guild's members play on, when stale, then announce them.
 - `async check(now: datetime) -> None` — Run one check as of ``now``: fetch stale days for every guild that uses Clash, announce in those with a schedule.
 

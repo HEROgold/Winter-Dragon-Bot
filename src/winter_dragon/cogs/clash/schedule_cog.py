@@ -19,6 +19,8 @@ lazy from .settings import GuildClashSettings
 if TYPE_CHECKING:
     lazy from datetime import datetime
 
+    lazy from winter_dragon.cogs.riot.client import RiotApi
+
 
 class ClashSchedule(NeedsRiot, Cog):
     """Asks Riot which Clashes are on for every guild that uses Clash, then has each guild with its schedule on announce them.
@@ -31,9 +33,9 @@ class ClashSchedule(NeedsRiot, Cog):
         """What posts and makes the guilds' Clashes."""
         return Announcer(self.bot.client, self.bind)
 
-    def riot(self) -> RiotClient:
+    def riot(self) -> RiotApi:
         """Return the client the bot asks Riot with; tests replace it with a fake."""
-        return RiotClient()
+        return RiotClient()  # ty: ignore[invalid-explicit-return]
 
     @Cog.periodic(seconds=lambda: ScheduleSettings.tick_minutes * 60)
     async def check_schedule(self) -> None:

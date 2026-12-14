@@ -59,6 +59,8 @@ if TYPE_CHECKING:
     lazy from wd_discord.components import Container
     lazy from wd_discord.snowflake import Snowflake
 
+    lazy from winter_dragon.cogs.riot.client import RiotApi
+
     lazy from .settings import GuildClashSettings
 
 
@@ -162,9 +164,9 @@ class Clash(NeedsRiot, GroupCog, name="clash", description="League of Legends Cl
         shown = await self._schedule(interaction, interaction.guild_id)
         await interaction.followup(components=[shown], ephemeral=True)
 
-    def riot(self) -> RiotClient:
+    def riot(self) -> RiotApi:
         """Return the client the cog asks Riot with; tests replace it with a fake."""
-        return RiotClient()
+        return RiotClient()  # ty: ignore[invalid-explicit-return]
 
     async def _schedule(self, interaction: AnyInteraction, guild_id: Snowflake) -> Container:
         """Return the schedule card for the guild: its platforms' Clashes, with skip buttons for an organiser.
