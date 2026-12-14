@@ -65,12 +65,16 @@ class Feature:
 
 
 def features() -> Generator[Feature]:
-    """Yield every command group the app's cogs define, by name; call :func:`~winter_dragon.cogs.import_cogs` first."""
+    """Yield every available command group the app's cogs define, by name.
+
+    Call :func:`~winter_dragon.cogs.import_cogs` first. A group whose cog isn't available, because what it depends on
+    isn't set up, is left out, as the bot doesn't load it either.
+    """
     pending, groups = list(GroupCog.__subclasses__()), list[type[GroupCog]]()
     while pending:
         cog = pending.pop()
         pending.extend(cog.__subclasses__())
-        if cog.__module__.startswith(f"{cogs.__name__}."):
+        if cog.__module__.startswith(f"{cogs.__name__}.") and cog.available():
             groups.append(cog)
     for cog in sorted(groups, key=lambda group: group.group_definition.name):
         yield Feature(name=cog.group_definition.name, description=cog.group_definition.description)

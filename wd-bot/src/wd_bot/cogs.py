@@ -146,9 +146,20 @@ class Cog(LoggerMixin):
         else:
             cls.flags &= ~CogFlags.AutoLoad
 
+    @classmethod
+    def available(cls) -> bool:
+        """Whether what the cog depends on is set up; a cog that isn't available isn't loaded, so users never see it.
+
+        Override it in a cog whose feature needs an optional setting, such as an API key.
+        """
+        return True
+
     async def auto_load(self) -> None:
-        """Load the cog if auto_load is True."""
+        """Load the cog if auto_load is True and the cog is :meth:`available`."""
         if self.__cog_name__ in self.bot.cogs:
+            return
+        if not self.available():
+            self.logger.info(t"Not loading Cog {type(self).__name__}: what it depends on isn't set up")
             return
         if self.flags & CogFlags.AutoLoad:
             self.logger.debug(t"Auto loaded Cog {type(self).__name__}")

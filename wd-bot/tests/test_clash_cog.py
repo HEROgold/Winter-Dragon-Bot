@@ -11,6 +11,11 @@ from wd_discord.snowflake import Snowflake
 
 from winter_dragon.cogs.clash.cards import Setting
 from winter_dragon.cogs.clash.cog import Clash
+from winter_dragon.cogs.clash.pairs_cog import ClashPlayerData
+from winter_dragon.cogs.clash.registration_cog import ClashRegistrations
+from winter_dragon.cogs.clash.schedule_cog import ClashSchedule
+from winter_dragon.cogs.clash.tracking_cog import ClashTracking
+from winter_dragon.cogs.riot.settings import RiotSettings
 from winter_dragon.cogs.clash.schedule import store_days
 from winter_dragon.cogs.clash.settings import GuildClashSettings, PlacementRule, PlacementStrategy, settings_of
 from winter_dragon.cogs.riot.api import ClashPhase, ClashTournament
@@ -23,6 +28,7 @@ if TYPE_CHECKING:
 
     from conftest import ComponentInteractionFactory, InteractionFactory, ModalSubmitFactory
     from sqlalchemy import Engine
+    from wd_bot.cogs import Cog
     from wd_discord.testing import RecordingClient
 
 
@@ -60,6 +66,18 @@ async def test_link_refuses_without_a_dashboard(
     [response] = discord_client.interaction_responses()
     assert "The bot's owner hasn't set the dashboard's address" in str(response["data"])
     assert "components" not in response["data"]
+
+
+CLASH_COGS = [Clash, ClashSchedule, ClashRegistrations, ClashTracking, ClashPlayerData]
+
+
+@pytest.mark.parametrize("cog", CLASH_COGS)
+def test_clash_is_hidden_until_the_bot_has_a_riot_api_key(cog: type[Cog], monkeypatch: pytest.MonkeyPatch) -> None:
+    assert cog.available()
+
+    monkeypatch.setattr(RiotSettings, "api_key", "")
+
+    assert not cog.available()
 
 
 GUILD_ID = 77

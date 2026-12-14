@@ -25,6 +25,22 @@ if TYPE_CHECKING:
     lazy from wd_discord.gateway.events import InteractionDataOption, ResolvedData
 
 
+@pytest.fixture(autouse=True)
+def riot_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give the bot a Riot API key, so the Riot features are on; a test of a missing key sets it to ``""``."""
+    from winter_dragon.cogs.riot.settings import RiotSettings  # noqa: PLC0415
+
+    monkeypatch.setattr(RiotSettings, "api_key", "RGAPI-test")
+
+
+@pytest.fixture
+def no_riot_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Take the bot's Riot API key away, after :func:`riot_api_key` set it; request it before fixtures that build an app."""
+    from winter_dragon.cogs.riot.settings import RiotSettings  # noqa: PLC0415
+
+    monkeypatch.setattr(RiotSettings, "api_key", "")
+
+
 @pytest.fixture
 def discord_client() -> RecordingClient:
     """Return a client that records requests instead of sending them; the builders' interactions use it."""

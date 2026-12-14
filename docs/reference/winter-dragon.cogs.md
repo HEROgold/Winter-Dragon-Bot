@@ -254,7 +254,7 @@ The /clash command group: linking Riot accounts, and the settings panel a guild'
 - module names: YOUR_DATA_PAGE, LINK_MESSAGE, PICKED_COLUMNS, FORM_SETTINGS, HOURS_INPUT, PATTERN_INPUT, BANNER_INPUT
 - `is_organiser(interaction: AnyInteraction, settings: GuildClashSettings) -> bool` — Whether the member behind ``interaction`` organises Clash: they may manage the server, or hold the organiser role.
 
-### `class Clash(GroupCog, name='clash', description='League of Legends Clash')`
+### `class Clash(NeedsRiot, GroupCog, name='clash', description='League of Legends Clash')`
 Cog for League of Legends Clash.
 
 - `@property controls -> SetupControls` — The handlers behind the setup panel's buttons and menus.
@@ -322,7 +322,7 @@ A pair result whose other member already deleted it is deleted with this member'
 ## `winter_dragon.cogs.clash.pairs_cog` — `src/winter_dragon/cogs/clash/pairs_cog.py`
 Collects the pair results of linked members from the games Riot lists, a few accounts at a time.
 
-### `class ClashPlayerData(Cog)`
+### `class ClashPlayerData(NeedsRiot, Cog)`
 Keeps the pair results of every linked member who didn't opt out.
 
 - fields: cursor: int
@@ -446,7 +446,7 @@ The registration board's cog: posts boards, applies the deadline, and answers th
 - exports: ClashRegistrations, Confirmation
 - module names: CHECK_MINUTES, MAX_MENU_OPTIONS
 
-### `class ClashRegistrations(Cog)`
+### `class ClashRegistrations(NeedsRiot, Cog)`
 The registration boards of the guilds that turned registration on.
 
 - `@classmethod board_controls() -> BoardControls` — Return the handlers behind the board's buttons.
@@ -555,7 +555,7 @@ Where a Clash is as of now.
 ## `winter_dragon.cogs.clash.schedule_cog` — `src/winter_dragon/cogs/clash/schedule_cog.py`
 Keeps the Clash days Riot lists, and has each guild that turned its schedule on announce them.
 
-### `class ClashSchedule(Cog)`
+### `class ClashSchedule(NeedsRiot, Cog)`
 Asks Riot which Clashes are on for every guild that uses Clash, then has each guild with its schedule on announce them.
 
 - `@property announcer -> Announcer` — What posts and makes the guilds' Clashes.
@@ -644,7 +644,7 @@ Marks that a guild's lock-in reminder for one Clash day was posted, so it is pos
 ## `winter_dragon.cogs.clash.tracking_cog` — `src/winter_dragon/cogs/clash/tracking_cog.py`
 Follows the members of guilds that turned tracking on through Riot's Clash API, and reminds captains before lock-in.
 
-### `class ClashTracking(Cog)`
+### `class ClashTracking(NeedsRiot, Cog)`
 Marks who is on their Clash team in the client, enters teams made in the client first, and sends the reminder.
 
 - `riot() -> RiotApi` — Return the client the bot asks Riot with; tests replace it with a fake.
@@ -1155,10 +1155,17 @@ The name a player goes by, ``game_name#tag_line``; it can change, the PUUID can'
 ## `winter_dragon.cogs.riot.settings` — `src/winter_dragon/cogs/riot/settings.py`
 Settings for the Riot API client, in its ``cogs.ini`` section.
 
+- `riot_ready() -> bool` — Whether the bot has a Riot API key; without one the features that ask Riot are hidden.
+
 ### `class RiotSettings`
 The bot's Riot API key, and how it talks to Riot.
 
 - attributes: api_key, account_route, request_timeout
+
+### `class NeedsRiot`
+Mixed into a cog that asks Riot, so the cog is only loaded once the bot has a Riot API key.
+
+- `@classmethod available() -> bool` — Whether the bot has a Riot API key.
 
 ## `winter_dragon.cogs.riot.testing` — `src/winter_dragon/cogs/riot/testing.py`
 A :class:`~winter_dragon.cogs.riot.client.RiotApi` that answers from memory, so no test calls Riot.

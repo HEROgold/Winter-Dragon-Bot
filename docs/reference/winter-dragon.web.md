@@ -207,8 +207,8 @@ The Profile: a member's own pages, one per feature, across every guild.
 - module names: logger, router, LAST_TAB_COOKIE, LAST_TAB_LIFETIME
 - `type ContextBuilder = Callable[[ProfileContext], Mapping[str, object]]`
 - `type UsedCheck = Callable[[Session, ProfileContext], bool]`
-- `profile_page(*, slug: str, title: str, template: str, router: APIRouter | None=None, used: UsedCheck | None=None) -> Callable[[ContextBuilder], ContextBuilder]` — Register the decorated function as the context builder of a Profile page; return it unchanged.
-- `profile_pages() -> list[ProfilePage]` — Return every registered page, by title.
+- `profile_page(*, slug: str, title: str, template: str, router: APIRouter | None=None, used: UsedCheck | None=None, available: Callable[[], bool] | None=None) -> Callable[[ContextBuilder], ContextBuilder]` — Register the decorated function as the context builder of a Profile page; return it unchanged.
+- `profile_pages() -> list[ProfilePage]` — Return every registered page that is available, by title.
 - `has_rows(model: type[LifecycleModel]) -> UsedCheck` — Return a ``used`` check that is true when the member owns a row of ``model``.
 - `tabs(request: Request) -> dict[str, object]` — Return the tab bar's context: ``pages`` with the ones in use first, and ``unused``, the slugs of the others.
 - `load_profile_pages() -> None` — Import every module in ``web/profile_pages/``, so each registers its page.
@@ -225,7 +225,7 @@ What a Profile page reads to build itself: the database, the member whose Profil
 One feature's page in the Profile.
 
 - fields: slug: str, title: str, template: str, context: ContextBuilder, router: APIRouter | None, used: UsedCheck |
-  None
+  None, available: Callable[[], bool] | None
 - `@property path -> str` — The URL the page is served at.
 
 ## `winter_dragon.web.profile_pages.fuel` — `src/winter_dragon/web/profile_pages/fuel.py`
@@ -346,7 +346,7 @@ What the dashboard shows of the bot: the features its cogs define, and every rec
 
 - module names: DOCS_URL, HIDDEN_FIELDS
 - `create_dashboard_tables(bind: Engine) -> None` — Make sure the tables the dashboard writes to exist (deletion requests, deleted entries, reminders), as the cogs do.
-- `features() -> Generator[Feature]` — Yield every command group the app's cogs define, by name; call :func:`~winter_dragon.cogs.import_cogs` first.
+- `features() -> Generator[Feature]` — Yield every available command group the app's cogs define, by name.
 - `member_records(bind: Engine, member_id: Snowflake) -> Generator[DataRecord]` — Yield a record for every table holding rows a deletion request by the member ``member_id`` removes, by name.
 - `record_groups(bind: Engine, member_id: Snowflake) -> Generator[RecordGroup]` — Yield the member ``member_id``'s records grouped by feature, features and tables by name.
 - `hidden_groups(bind: Engine, member_id: Snowflake, now: datetime) -> Generator[RecordGroup]` — Yield the rows the member ``member_id`` deleted and can still restore at ``now``, grouped like :func:`record_groups`.

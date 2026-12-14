@@ -80,6 +80,8 @@ class ProfilePage:
     """Extra routes of the page, mounted under :attr:`path`."""
     used: UsedCheck | None = None
     """Whether the page has something for a member, given the tab bar's shared session; ``None`` if useful when empty."""
+    available: Callable[[], bool] | None = None
+    """Whether what the page depends on is set up; a page that isn't available is left out. ``None`` if always."""
 
     @property
     def path(self) -> str:
@@ -90,18 +92,20 @@ class ProfilePage:
 _pages: dict[str, ProfilePage] = {}
 
 
-def profile_page(
+def profile_page(  # noqa: PLR0913 - keyword-only, one per field of the page it registers
     *,
     slug: str,
     title: str,
     template: str,
     router: APIRouter | None = None,
     used: UsedCheck | None = None,
+    available: Callable[[], bool] | None = None,
 ) -> Callable[[ContextBuilder], ContextBuilder]:
     """Register the decorated function as the context builder of a Profile page; return it unchanged.
 
     The app mounts ``router``, when given, under the page's path. ``used`` tells the tab bar whether the member
-    has anything on the page; without it the page always counts as in use.
+    has anything on the page; without it the page always counts as in use. ``available`` says whether what the page
+    depends on is set up; while it's false the page isn't listed or served, and the app doesn't mount ``router``.
     """
 
     def register(context: ContextBuilder) -> ContextBuilder:
@@ -112,6 +116,7 @@ def profile_page(
             context=context,
             router=router,
             used=used,
+            available=available,
         )
         return context
 
@@ -119,9 +124,10 @@ def profile_page(
 
 
 def profile_pages() -> list[ProfilePage]:
-    """Return every registered page, by title."""
+    """Return every registered page that is available, by title."""
     load_profile_pages()
-    return sorted(_pages.values(), key=lambda page: page.title.casefold())
+    shown = (page for page in _pages.values() if page.available is None or page.available())
+    return sorted(shown, key=lambda page: page.title.casefold())
 
 
 def has_rows(model: type[LifecycleModel]) -> UsedCheck:
@@ -205,9 +211,10 @@ def profile_page_view(
 
 
 def _page(slug: str) -> ProfilePage:
-    """Return the registered page ``slug``; raise a 404 when there is none."""
-    page = next((candidate for candidate in profile_pages() if candidate.slug == slug), None)
-    if page is None:
+    """Return the registered page ``slug``; raise a 404 when there is none, or it isn't available."""
+    load_profile_pages()
+    page = _pages.get(slug)
+    if page is None or (page.available is not None and not page.available()):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "There's no such Profile page.")
     return page
 

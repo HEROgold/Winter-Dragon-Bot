@@ -99,7 +99,8 @@ A wd-native feature unit: a class whose methods can be tagged with @Cog.listener
 
 - fields: bot: Bot, flags: ClassVar[CogFlags]
 - attributes: listener, command, component, modal, periodic
-- `async auto_load() -> None` — Load the cog if auto_load is True.
+- `@classmethod available() -> bool` — Whether what the cog depends on is set up; a cog that isn't available isn't loaded, so users never see it.
+- `async auto_load() -> None` — Load the cog if auto_load is True and the cog is :meth:`available`.
 - `@classmethod attributes_of[T](kind: type[T]) -> Generator[T]` — Yield the ``kind`` attributes defined on this cog class or inherited from its bases, by attribute name.
 - `@classmethod commands() -> Generator[Command]` — Yield the :class:`Command` attributes defined on this cog class or inherited from its bases.
 - `@classmethod app_commands() -> Generator[AppCommand]` — Yield what this cog registers as top-level Discord commands: each of its commands.

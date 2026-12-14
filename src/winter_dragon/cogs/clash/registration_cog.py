@@ -13,6 +13,7 @@ lazy from wd_errors import Refused
 lazy from wd_types.clock import utc_now
 
 lazy from winter_dragon.cogs.riot.linking import LinkedAccount
+lazy from winter_dragon.cogs.riot.settings import NeedsRiot
 lazy from winter_dragon.cogs.team.models import Team
 
 from .registrar import Registrar
@@ -60,7 +61,7 @@ def _asker(interaction: AnyInteraction) -> Snowflake:
     return user.id
 
 
-class ClashRegistrations(Cog):
+class ClashRegistrations(NeedsRiot, Cog):
     """The registration boards of the guilds that turned registration on.
 
     The board of a Clash is posted once and edited whenever an entry or an answer changes; see
