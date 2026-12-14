@@ -1103,7 +1103,7 @@ Background upkeep of the Riot linking tables, which the bot runs whatever featur
 Checks open icon challenges on their schedule, and links each account once it wears its icon.
 
 - fields: checked_until: datetime | None
-- `riot() -> RiotClient` — Return the client the bot asks Riot with; tests replace it with a fake.
+- `riot() -> RiotApi` — Return the client the bot asks Riot with; tests replace it with a fake.
 - `@Cog.periodic async check_challenges() -> None` — Check the challenges with a check due since the last tick.
 - `async check_due(since: datetime, now: datetime) -> int` — Check every open challenge with a check due after ``since`` up to ``now``; return how many were checked.
 

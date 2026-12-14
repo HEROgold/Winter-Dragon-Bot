@@ -1,6 +1,7 @@
 """Background upkeep of the Riot linking tables, which the bot runs whatever feature uses them."""
 
 from datetime import datetime, timedelta
+lazy from typing import TYPE_CHECKING
 
 lazy from sqlmodel import Session
 lazy from wd_bot.cogs import Cog
@@ -17,18 +18,22 @@ lazy from winter_dragon.cogs.riot.linking import (
 lazy from winter_dragon.cogs.riot.settings import NeedsRiot
 
 
+if TYPE_CHECKING:
+    lazy from winter_dragon.cogs.riot.client import RiotApi
+
+
 class IconChecks(NeedsRiot, Cog):
     """Checks open icon challenges on their schedule, and links each account once it wears its icon.
 
-    Members don't press Check: the dashboard page waits for the link, and the bot tells them in Discord.
+    Members don't press Check: the dashboard page waits for the link, and the bot answers a recent /clash link.
     """
 
     checked_until: datetime | None = None
     """The end of the last tick's window; checks due after it belong to the next tick."""
 
-    def riot(self) -> RiotClient:
+    def riot(self) -> RiotApi:
         """Return the client the bot asks Riot with; tests replace it with a fake."""
-        return RiotClient()
+        return RiotClient()  # ty: ignore[invalid-explicit-return]
 
     @Cog.periodic(seconds=lambda: LinkingSettings.tick_seconds)
     async def check_challenges(self) -> None:
