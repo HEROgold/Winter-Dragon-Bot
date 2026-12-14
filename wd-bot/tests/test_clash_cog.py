@@ -38,7 +38,10 @@ async def test_link_replies_with_a_button_to_the_linking_page(
     [response] = discord_client.interaction_responses()
     data = response["data"]
     assert data["flags"] == 64
-    assert "opts you in" in data["content"]
+    assert data["content"] == (
+        "Link your Riot account on the dashboard. Linking allows Winter Dragon to collect the account's Clash and "
+        "ranked data; to opt out, unlink it or delete the data on [Your data](https://dragon.example/me)."
+    )
     [row] = data["components"]
     [button] = row["components"]
     assert button["style"] == 5
@@ -55,7 +58,7 @@ async def test_link_refuses_without_a_dashboard(
     await Clash.link.invoke(detached_cog(Clash), make_interaction("link"), [])
 
     [response] = discord_client.interaction_responses()
-    assert "dashboard" in str(response["data"])
+    assert "The bot's owner hasn't set the dashboard's address" in str(response["data"])
     assert "components" not in response["data"]
 
 
