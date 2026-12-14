@@ -130,6 +130,19 @@ The ``/metrics`` endpoint of this process: started once, whatever reloads the co
 - `@classmethod serve() -> None` — Serve ``/metrics`` on :attr:`MetricsSettings.port`, unless this process already does.
 - `@classmethod serve_bot(take: Callable[[], BotStats]) -> None` — Serve the bot's metrics: what ``take`` returns at each scrape, and what :class:`Telemetry` reports.
 
+## `winter_dragon.notify` — `src/winter_dragon/notify.py`
+Wake one process from another through Postgres ``LISTEN``/``NOTIFY``.
+
+- module names: POSTGRES
+- `notify(session: Session, channel: str) -> None` — Announce on ``channel`` once ``session``'s transaction commits; nothing on a database other than Postgres.
+
+### `@dataclass class Listener`
+Waits for notifications on ``channel`` over a connection of its own to ``engine``'s database.
+
+- fields: engine: Engine, channel: str
+- `async wait(seconds: float) -> bool` — Wait up to ``seconds`` for a notification; return whether one came.
+- `async aclose() -> None` — Close the connection, if one is open.
+
 ## `winter_dragon.redirect_link` — `src/winter_dragon/redirect_link.py`
 Links to the dashboard's ``/redirect`` page, which opens an app link (``steam://...``) Discord won't make clickable.
 

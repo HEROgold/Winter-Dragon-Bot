@@ -21,6 +21,7 @@ from winter_dragon.cogs.riot.linking import (
     icon_name,
     link,
     linked_accounts,
+    pending_notices,
     purge_expired_challenges,
     start_challenge,
     unlink,
@@ -114,6 +115,15 @@ async def test_linking_stores_the_account_and_how_it_was_proven(bind: Engine, ri
             Platform.EUW1,
             ProvenBy.DISCORD_CONNECTION,
         )
+
+
+async def test_every_link_leaves_a_notice_for_the_bot_to_tell_the_member(bind: Engine, riot: FakeRiotClient) -> None:
+    [account] = await connected_accounts(riot, [_connection("riotgames", PUUID, "x")])
+    with Session(bind) as session:
+        link(session, MEMBER, account, ProvenBy.DISCORD_CONNECTION)
+        session.commit()
+        [notice] = pending_notices(session)
+        assert (notice.user_id, notice.riot_id, notice.proven_by) == (MEMBER, RiotId("Frost", "EUW"), ProvenBy.DISCORD_CONNECTION)
 
 
 async def test_two_members_may_link_the_same_account(bind: Engine, riot: FakeRiotClient) -> None:
@@ -230,7 +240,7 @@ async def test_starting_again_replaces_the_open_challenge(bind: Engine, riot: Fa
     with Session(bind) as session:
         await start_challenge(session, riot, MEMBER, RiotId("Frost", "EUW"), NOW, random.Random(1))
         later = await start_challenge(
-            session, riot, MEMBER, RiotId("Frost", "EUW"), NOW + timedelta(minutes=5), random.Random(2)
+            session, riot, MEMBER, RiotId("Frost", "EUW"), NOW + timedelta(minutes=5), random.Random(2),
         )
         session.commit()
         assert [row.id for row in session.exec(alive(IconChallenge))] == [later.id]
