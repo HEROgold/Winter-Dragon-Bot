@@ -665,6 +665,23 @@ img.avatar { object-fit: cover; }
 .profile-graph .dot { fill: var(--paper); stroke: var(--route); stroke-width: 2; }
 .profile-graph figcaption { color: var(--slate); font-size: 0.9rem; margin-top: 0.4rem; }
 
+/* One card whose sections a rule separates, rather than a card per section. */
+.panel.sectioned { display: grid; gap: 1.5rem; max-width: 52rem; }
+.panel.sectioned > section + section { padding-top: 1.5rem; border-top: 1px solid var(--line); }
+.panel.sectioned h2 { margin: 0 0 0.75rem; font-size: var(--step-1); }
+.setting-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1.5rem; margin-top: 1rem; }
+.setting-row p { flex: 1 1 24rem; margin: 0; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Two ways to link in one place: the picked radio shows its way, without a script. */
+.link-methods .choices { margin-bottom: 1rem; }
+.link-methods .link-method { display: grid; gap: 1rem; justify-items: start; }
+.link-methods:has(input[value="discord"]:checked) [data-method="riot-id"],
+.link-methods:has(input[value="riot-id"]:checked) [data-method="discord"] { display: none; }
+.link-methods .challenge { display: grid; grid-template-columns: 64px 1fr; align-items: center; gap: 0.5rem 1rem; }
+.link-methods .challenge p { margin: 0; }
+.link-methods .challenge button { grid-column: 2; justify-self: start; }
+
 
 /* Bot stats */
 

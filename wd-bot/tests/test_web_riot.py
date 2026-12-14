@@ -150,9 +150,50 @@ def test_the_page_needs_sign_in(bind: Engine, riot: FakeRiotClient) -> None:
 def test_the_page_offers_both_ways_and_says_what_linking_means(member: TestClient) -> None:
     page = member.get(PAGE).text
     assert "Link with Discord" in page
-    assert "Link with a profile icon" in page
+    assert 'name="riot_id"' in page
     assert "opts you in" in page
     assert "To opt out" in page
+
+
+LINK_METHOD = re.compile(r'<input[^>]*name="link-method"[^>]*>')
+METHOD_VALUE = re.compile(r'value="([^"]+)"')
+
+
+def _methods(page: str) -> tuple[list[str], str]:
+    """Return the link switch's choices and the one that is picked."""
+    choices = [(match.group(1), "checked" in tag) for tag in LINK_METHOD.findall(page) if (match := METHOD_VALUE.search(tag))]
+    [picked] = [value for value, checked in choices if checked]
+    return [value for value, _ in choices], picked
+
+
+def test_the_page_is_one_card_with_opting_out_first_and_consent_last(member: TestClient) -> None:
+    page = member.get(PAGE).text
+
+    assert page.count('class="panel') == 1
+    accounts, link, consent = (page.index(heading) for heading in (">Your accounts<", ">Link an account<", ">Before you link<"))
+    assert accounts < page.index("Turn collection off") < link < consent
+
+
+def test_both_ways_to_link_share_one_switch_on_discord_first(member: TestClient) -> None:
+    page = member.get(PAGE).text
+
+    assert _methods(page) == (["discord", "riot-id"], "discord")
+    assert page.count(">Link an account<") == 1
+
+
+def test_an_open_challenge_or_a_riot_id_error_opens_the_riot_id_way(member: TestClient) -> None:
+    refused = member.post(f"{PAGE}/challenge", data={"csrf_token": _csrf(member), "riot_id": "no tag"}).text
+    assert _methods(refused)[1] == "riot-id"
+
+    member.post(f"{PAGE}/challenge", data={"csrf_token": _csrf(member), "riot_id": "frost#euw"})
+
+    assert _methods(member.get(PAGE).text)[1] == "riot-id"
+
+
+def test_accounts_found_through_discord_open_the_discord_way(member: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    page = _share(member, monkeypatch, _connection(PUUID, "Frost#EUW"))
+
+    assert _methods(page)[1] == "discord"
 
 
 def test_discord_is_asked_for_connections(member: TestClient) -> None:
@@ -189,7 +230,7 @@ def test_without_a_riot_connection_the_page_says_how_to_add_one(member: TestClie
     page = _share(member, monkeypatch, _connection("x", "y", service="steam"))
     assert "no verified Riot Games connection" in page
     assert "Try again" in page
-    assert "Link with a profile icon" in page
+    assert 'name="riot_id"' in page
 
 
 def test_a_stale_callback_is_refused(member: TestClient) -> None:

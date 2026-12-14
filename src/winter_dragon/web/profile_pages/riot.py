@@ -128,7 +128,10 @@ def _context(  # noqa: PLR0913 - the page context takes the form's state as well
         challenges = [ChallengeRow(row, zone) for row in open_challenges(session, user_id, now)]
         collecting = user_id not in opted_out(session)
     linked_puuids = {row.puuid for row in linked}
+    # The Riot ID side opens while a challenge waits or the typed ID was refused; accounts found through Discord win.
+    riot_id_first = found is None and bool(challenges or riot_id)
     return {
+        "link_method": "riot-id" if riot_id_first else "discord",
         "linked": linked,
         "collecting": collecting,
         "challenges": challenges,
