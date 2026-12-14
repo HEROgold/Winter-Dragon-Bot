@@ -1,7 +1,7 @@
 """Background upkeep of the Riot linking tables, which the bot runs whatever feature uses them."""
 
+from wd_bot.cogs import Cog
 lazy from sqlmodel import Session
-lazy from wd_bot.cogs import Cog
 lazy from wd_types.clock import utc_now
 
 lazy from winter_dragon.cogs.riot.linking import LinkingSettings, purge_expired_challenges

@@ -16,10 +16,10 @@ from sqlmodel import Field, Session, col
 from wd_db.extension.lifecycle import LifecycleModel, Ownership
 lazy from wd_db.extension.lifecycle import DELETED_MEMBER, alive, soft_delete
 
+from winter_dragon.config import CogConfig
+from winter_dragon.data_categories import DataCategory
+from winter_dragon.member_hidden import MemberHiddenHook
 lazy from winter_dragon.cogs.riot.client import RiotUnavailable
-lazy from winter_dragon.config import CogConfig
-lazy from winter_dragon.data_categories import DataCategory
-lazy from winter_dragon.member_hidden import MemberHiddenHook
 
 
 if TYPE_CHECKING:

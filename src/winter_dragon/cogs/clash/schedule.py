@@ -5,11 +5,11 @@ days of each other. Clash days are shared data owned by no guild. A guild's post
 for a Clash day belong to the guild.
 """
 
+import re
+from dataclasses import dataclass
 from datetime import datetime, timedelta
+from enum import StrEnum
 lazy import hashlib
-lazy import re
-lazy from dataclasses import dataclass
-lazy from enum import StrEnum
 lazy from typing import TYPE_CHECKING, ClassVar
 
 from sqlalchemy import BigInteger
@@ -19,9 +19,9 @@ from wd_db.extension.lifecycle import LifecycleModel, Ownership
 lazy from wd_db.extension.lifecycle import alive, alive_by_id, soft_delete, upsert
 lazy from wd_discord import is_network_error
 
+from winter_dragon.config import CogConfig
 lazy from winter_dragon.cogs.riot.linking import LinkedAccount
 lazy from winter_dragon.cogs.riot.routing import Platform
-lazy from winter_dragon.config import CogConfig
 
 
 if TYPE_CHECKING:

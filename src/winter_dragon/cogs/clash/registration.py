@@ -6,9 +6,9 @@ At the deadline, members who haven't answered count as declined. Every function 
 committing to the caller. A refusal raises :class:`~wd_errors.Refused` saying why, for the member.
 """
 
+from dataclasses import dataclass
 from datetime import datetime, timedelta
-lazy from dataclasses import dataclass
-lazy from enum import StrEnum
+from enum import StrEnum
 lazy from typing import TYPE_CHECKING, ClassVar, Protocol
 
 from sqlalchemy import BigInteger
@@ -17,10 +17,10 @@ from wd_db.extension.lifecycle import LifecycleModel, Ownership, Through
 lazy from wd_db.extension.lifecycle import alive, alive_by_id, soft_delete, upsert
 lazy from wd_errors import Refused
 
+from winter_dragon.data_categories import DataCategory
 lazy from winter_dragon.cogs.riot.linking import LinkedAccount
 lazy from winter_dragon.cogs.team.models import Team, TeamKind
 lazy from winter_dragon.cogs.team.service import members_of
-lazy from winter_dragon.data_categories import DataCategory
 
 
 if TYPE_CHECKING:

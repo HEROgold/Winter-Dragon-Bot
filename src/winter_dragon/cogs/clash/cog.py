@@ -1,26 +1,26 @@
 """The /clash command group: linking Riot accounts, and the settings panel a guild's Clash is run from."""
 
-lazy from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING
 
+from wd_discord.interactions import InteractionContextType
+from wd_discord.permissions import Permissions
 lazy from sqlmodel import Session
 lazy from wd_bot.checks import member_has
 lazy from wd_bot.cogs import Cog, GroupCog
 
 # Command resolves handler annotations from module globals at runtime, so the interactions must be available here.
-lazy from wd_discord import (  # noqa: TC002 - wd_bot reads the handler's interaction type at runtime
+lazy from wd_discord import (
     CommandInteraction,
     ComponentInteraction,
     GuildCommandInteraction,
     ModalSubmitInteraction,
 )
 lazy from wd_discord.components import ActionRow, Button, ButtonStyle, Label, Modal, TextInput, TextInputStyle
-lazy from wd_discord.interactions import InteractionContextType
-lazy from wd_discord.permissions import Permissions
 lazy from wd_errors import Refused
 lazy from wd_types.clock import utc_now
 
+from winter_dragon.cogs.riot.settings import NeedsRiot
 lazy from winter_dragon.cogs.riot.linking import LINKING_PAGE
-lazy from winter_dragon.cogs.riot.settings import NeedsRiot
 lazy from winter_dragon.config import Settings
 lazy from winter_dragon.ui import Tone, block, card
 
