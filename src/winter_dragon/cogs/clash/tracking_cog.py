@@ -51,7 +51,7 @@ class ClashTracking(NeedsRiot, Cog):
 
     def riot(self) -> RiotApi:
         """Return the client the bot asks Riot with; tests replace it with a fake."""
-        return RiotClient()  # ty: ignore[invalid-return-type]
+        return RiotClient()  # ty: ignore[invalid-explicit-return]
 
     @property
     def registrar(self) -> Registrar:
