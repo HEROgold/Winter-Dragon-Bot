@@ -1,5 +1,6 @@
 """Rendering the dashboard's templates, as a whole page or as the fragment an htmx request swaps in."""
 
+lazy from importlib.metadata import version
 lazy from pathlib import Path
 lazy from typing import TYPE_CHECKING, Annotated
 
@@ -24,6 +25,8 @@ STATIC_DIR = Path(__file__).parent / "static"
 
 templates = Jinja2Templates(directory=TEMPLATES_DIR)
 templates.env.filters["shown"] = shown_value  # pyrefly: ignore[unsupported-operation] - typed from the built-in filters only
+templates.env.globals["asset_version"] = version("winter-dragon")  # pyrefly: ignore[unsupported-operation]  # ty: ignore[invalid-assignment] - typed from the built-in globals only
+"""The release, added to the address of each static file, so a browser fetches it again after each release."""
 
 
 def is_htmx(request: Request) -> bool:
