@@ -258,7 +258,7 @@ The /clash command group: linking Riot accounts, and the settings panel a guild'
 Cog for League of Legends Clash.
 
 - `@property controls -> SetupControls` — The handlers behind the setup panel's buttons and menus.
-- `@Cog.command async link(interaction: CommandInteraction) -> None` — Reply with a button that opens the dashboard's Riot accounts page.
+- `@Cog.command async link(interaction: CommandInteraction) -> None` — Reply with a card whose button opens the dashboard's Riot accounts page.
 - `@Cog.command async setup(interaction: GuildCommandInteraction) -> None` — Show the guild's Clash settings, each with a button to change it.
 - `@Cog.command async schedule(interaction: GuildCommandInteraction) -> None` — Show the season's Clashes, each done, on now or to come; an organiser can skip one that is to come.
 - `@Cog.component async skip_button(interaction: ComponentInteraction, day_id: str) -> None` — Skip the Clash the button names, or take its skip back; only organisers may, and only before it begins.
