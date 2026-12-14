@@ -30,7 +30,7 @@
     {% endif %}
     <form class="setting-row" method="post" action="{{ page.path }}/collection/{{ 'off' if collecting else 'on' }}">
       <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
-      <p>Games with other members: {% if collecting %}Collection is on.{% else %}Collection is off for you.{% endif %} Winter Dragon counts the games you and other linked members won together, per queue, to place Clash teams, and keeps only the counts. Deleting them on <a href="/me">Your data</a> doesn't stop the collection; this does.</p>
+      <p>Winter Dragon collects the games you've played and won with other players, and uses them to balance Clash teams. Delete your current data on <a href="/me">Your data</a>.</p>
       <button class="button" type="submit">{% if collecting %}Turn collection off{% else %}Turn collection on{% endif %}</button>
     </form>
   </section>
@@ -60,7 +60,7 @@
         <p>In Discord, open <strong>User Settings</strong>, then <strong>Connections</strong>, and add <strong>Riot Games</strong> (<a href="{{ connections_help }}">Discord's help</a>). Then try again, or switch to Riot ID.</p>
         <a class="button" href="{{ discord_path }}">Try again</a>
       {% else %}
-        <p>If your Riot account is connected to your Discord profile, Winter Dragon reads it from there. Discord asks you to share your connections; Winter Dragon reads them once and forgets the permission right away.</p>
+        <p>If your Riot account is connected to your Discord profile, Winter Dragon can get your Riot account from it. This is faster than the Riot ID icon challenge.</p>
         <a class="button button-primary" href="{{ discord_path }}">Link with Discord</a>
       {% endif %}
     </div>
