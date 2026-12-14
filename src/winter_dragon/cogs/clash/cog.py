@@ -198,7 +198,7 @@ class Clash(NeedsRiot, GroupCog, name="clash", description="League of Legends Cl
     async def send_link_notices(self, now: datetime) -> int:
         """Tell each member about the accounts they linked; return how many notices were settled.
 
-        A notice is settled once tried, so a member who doesn't take DMs isn't retried every sweep.
+        A notice is settled once tried, so one nobody can be told about isn't retried every sweep.
         """
         with Session(self.bind) as session:
             pending = list(pending_notices(session))
@@ -213,14 +213,15 @@ class Clash(NeedsRiot, GroupCog, name="clash", description="League of Legends Cl
         return len(pending)
 
     async def _tell(self, notice: LinkNotice, now: datetime) -> None:
-        """Follow up on the member's /clash link with ``notice`` while Discord allows it, else DM it."""
-        shown = linked_card(notice)
+        """Follow up on the member's /clash link with ``notice`` while Discord allows it; never DM.
+
+        Without a /clash link to answer, the dashboard's confirmation is the member's only notice.
+        """
         command = self.link_commands.get(notice.user_id)
-        if command is not None and command.answerable(now):
-            sent = await command.interaction.followup(components=[shown], ephemeral=True)
-            if not is_network_error(sent):
-                return
-        sent = await self.bot.client.users.partial(notice.user_id).send(components=[shown])
+        if command is None or not command.answerable(now):
+            self.logger.info(t"No /clash link of {notice.user_id} to answer; their link shows on the dashboard only")
+            return
+        sent = await command.interaction.followup(components=[linked_card(notice)], ephemeral=True)
         if is_network_error(sent):
             self.logger.warning(t"Could not tell {notice.user_id} they linked a Riot account: {sent}")
 

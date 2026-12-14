@@ -120,7 +120,7 @@ async def test_a_link_is_told_as_a_follow_up_to_the_members_clash_link(
 
 
 @pytest.mark.parametrize("clash_link_minutes_ago", [None, 15])
-async def test_a_link_without_a_recent_clash_link_is_told_in_a_dm(
+async def test_a_link_without_a_recent_clash_link_is_never_dmed(
     clash_link_minutes_ago: int | None,
     engine: Engine,
     make_interaction: InteractionFactory,
@@ -132,30 +132,33 @@ async def test_a_link_without_a_recent_clash_link_is_told_in_a_dm(
     cog = _cog(engine, discord_client)
     if clash_link_minutes_ago is not None:
         await Clash.link.invoke(cog, make_interaction("link"), [])
-    discord_client.reply("POST", "/users/@me/channels", {"id": "70", "type": 1})
-    discord_client.reply("POST", "/channels/70/messages", message_json(channel_id="70"))
     _member_links(engine, 3)
+    sent_before = len(discord_client.sent)
 
-    await cog.send_link_notices(NOTICE_NOW + timedelta(minutes=clash_link_minutes_ago or 0))
+    assert await cog.send_link_notices(NOTICE_NOW + timedelta(minutes=clash_link_minutes_ago or 0)) == 1
 
-    assert discord_client.requests_to("POST", "/webhooks/2/tok") == []
-    [dm] = discord_client.requests_to("POST", "/channels/70/messages")
-    assert "You linked **Frost#EUW**" in _texts(dm.json["components"])
-    assert _pending(engine) == []
+    assert discord_client.sent[sent_before:] == [], "no follow-up past the token, and no DM"
+    assert _pending(engine) == [], "settled, so it isn't tried again every sweep"
 
 
-async def test_a_notice_that_cannot_be_delivered_is_not_retried_forever(
+async def test_a_follow_up_discord_refuses_is_not_retried_forever(
     engine: Engine,
+    make_interaction: InteractionFactory,
     discord_client: RecordingClient,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    closed = ApiResponseError(code=JsonErrorCode.CANNOT_DM_USER, message="Closed DMs", status=403)
-    discord_client.reply("POST", "/users/@me/channels", {"id": "70", "type": 1})
-    discord_client.fail("POST", "/channels/70/messages", closed)
-    _member_links(engine, 3)
+    monkeypatch.setattr(Settings, "dashboard_url", "https://dragon.example/")
+    monkeypatch.setattr(clash_cog, "utc_now", lambda: NOTICE_NOW)
     cog = _cog(engine, discord_client)
+    command = make_interaction("link")
+    await Clash.link.invoke(cog, command, [])
+    gone = ApiResponseError(code=JsonErrorCode.GENERAL_ERROR, message="Unknown Webhook", status=404)
+    discord_client.fail("POST", "/webhooks/2/tok", gone)
+    _member_links(engine, int(command.user.id))
 
     assert await cog.send_link_notices(NOTICE_NOW) == 1
     assert await cog.send_link_notices(NOTICE_NOW) == 0
+    assert discord_client.requests_to("POST", "/users/@me/channels") == []
 
 
 CLASH_COGS = [Clash, ClashSchedule, ClashRegistrations, ClashTracking, ClashPlayerData]

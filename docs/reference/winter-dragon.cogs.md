@@ -274,7 +274,7 @@ Cog for League of Legends Clash.
 - `@Cog.modal async form_submit(interaction: ModalSubmitInteraction, setting: str) -> None` — Store the deadline, or the naming pattern and banner, a form was submitted with, and show the panel again.
 
 ## `winter_dragon.cogs.clash.link_notices` — `src/winter_dragon/cogs/clash/link_notices.py`
-Telling members about the Riot accounts they linked: as a follow-up to their /clash link, or in a DM.
+Telling members about the Riot accounts they linked, as a follow-up to their /clash link.
 
 - module names: FOLLOW_UP_MINUTES
 - `linked_card(notice: LinkNotice) -> Container` — Return the card telling the member which account they linked, where it plays and how they proved it.

@@ -1,7 +1,8 @@
-"""Telling members about the Riot accounts they linked: as a follow-up to their /clash link, or in a DM.
+"""Telling members about the Riot accounts they linked, as a follow-up to their /clash link.
 
 Every link leaves a :class:`~winter_dragon.cogs.riot.linking.LinkNotice`, wherever it was made. The bot reads the
-pending ones; a member who ran /clash link within :data:`FOLLOW_UP_MINUTES` hears it there, anyone else by DM.
+pending ones; a member who ran /clash link within :data:`FOLLOW_UP_MINUTES` hears it there. The bot never DMs, so
+anyone else sees the link only on the dashboard.
 """
 
 from dataclasses import dataclass
