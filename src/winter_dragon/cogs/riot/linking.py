@@ -57,6 +57,47 @@ class LinkingSettings:
     """Where the dashboard shows a profile icon's picture from, with ``{icon}`` for its ID; Riot's Data Dragon by default."""
 
 
+STARTER_ICON_NAMES = (
+    "Blue Minion Bruiser Icon",
+    "Blue Minion Hammer Time Icon",
+    "Blue Cannon Minion Icon",
+    "Blue Minion Caster Icon",
+    "Blue Mountain Icon",
+    "Blue Super Minion Icon",
+    "Ole Paw Icon",
+    "Debonair Rose Icon",
+    "Ancient Golem Icon",
+    "Daggers Icon",
+    "Winged Sword Icon",
+    "Lizard Elder Icon",
+    "Fully Stacked Mejai's Icon",
+    "Red Cannon Minion Icon",
+    "Red Siege Minion Icon",
+    "Red Bruiser Minion Icon",
+    "Red Caster Minion Icon",
+    "Red Super Minion Icon",
+    "Mix Mix Icon",
+    "Targon Icon",
+    "Shurima Icon",
+    "Tree of Life Icon",
+    "Revive Icon",
+    "Lil' Sprout Icon",
+    "Spike Shield Icon",
+    "Level One Critter Icon",
+    "Level Two Critter Icon",
+    "Wraith Icon",
+    "Tibbers Icon",
+)
+"""The names the League client shows for the starter profile icons, by icon ID; from CommunityDragon's summoner-icons.json."""
+
+
+def icon_name(icon_id: int) -> str:
+    """Return the name the League client shows for the profile icon ``icon_id``, or ``icon <id>`` past the starter icons."""
+    if 0 <= icon_id < len(STARTER_ICON_NAMES):
+        return STARTER_ICON_NAMES[icon_id]
+    return f"icon {icon_id}"
+
+
 class ProvenBy(StrEnum):
     """How a member proved they own a linked account."""
 
@@ -282,7 +323,8 @@ async def check_challenge(
         raise Refused(msg)
     summoner = _available(await riot.summoner(challenge.platform, challenge.puuid))
     if summoner is None or summoner.profile_icon_id != challenge.icon_id:
-        msg = f"{challenge.riot_id} still wears another icon. Set icon {challenge.icon_id}, wait a moment, and check again."
+        wanted = icon_name(challenge.icon_id)
+        msg = f"{challenge.riot_id} still wears another icon. Set {wanted}, wait a moment, and check again."
         raise Refused(msg)
     session.delete(challenge)
     return link(session, user_id, challenge.connected, ProvenBy.ICON_CHALLENGE)

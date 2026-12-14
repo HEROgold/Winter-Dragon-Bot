@@ -70,7 +70,7 @@
         <form class="challenge" method="post" action="{{ page.path }}/challenge/{{ row.challenge.id }}/check" aria-label="Prove {{ row.challenge.riot_id }}">
           <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
           <img src="{{ row.icon_url }}" alt="" width="64" height="64">
-          <p>To prove {{ row.challenge.riot_id }}, set your profile icon to icon {{ row.challenge.icon_id }}, the one shown here, in the League of Legends client, then press Check. You have until {{ row.expires.strftime("%H:%M") }}. You can change it back after.</p>
+          <p>To prove {{ row.challenge.riot_id }}, set your profile icon to {{ row.icon_name }}, the one shown here, in the League of Legends client, then press Check. You have until {{ row.expires.strftime("%H:%M") }}. You can change it back after.</p>
           <button class="button button-primary" type="submit">Check</button>
         </form>
       {% endfor %}
