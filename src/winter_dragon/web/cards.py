@@ -9,7 +9,6 @@ missing or stale, the card sends the viewer through a silent sign-in and back.
 import asyncio
 from dataclasses import dataclass
 lazy from typing import TYPE_CHECKING
-lazy from urllib.parse import quote
 
 from fastapi import APIRouter, Depends
 lazy from fastapi import Request, status
@@ -21,6 +20,7 @@ lazy from wd_discord.snowflake import Snowflake
 lazy from winter_dragon.cogs.team.models import TeamKind
 lazy from winter_dragon.cogs.team.service import teams_of
 lazy from winter_dragon.web.accounts import SignedIn, session_id, signed_in
+lazy from winter_dragon.web.auth import login_url
 lazy from winter_dragon.web.card_access import GuildMember, can_view_channel
 lazy from winter_dragon.web.discord_lookup import named_channel, named_guild, named_role, named_user
 lazy from winter_dragon.web.references import LookupStatus, Named, ReferenceKind, ReferenceLink, link
@@ -35,7 +35,6 @@ if TYPE_CHECKING:
 
 router = APIRouter(prefix="/cards", dependencies=[Depends(signed_in)])
 
-LOGIN_PATH = "/auth/discord/login"
 NO_SUCH_CARD = "There's no such card, or you can't see it."
 
 
@@ -100,7 +99,7 @@ def _open(request: Request) -> Opened | Response:
         )
     guilds = request.app.state.shared_guilds.current(session_id(request))
     if guilds is None:
-        return see_other(f"{LOGIN_PATH}?next={quote(request.url.path)}")
+        return see_other(login_url(request.url.path))
     return Opened(lookup, guilds)
 
 

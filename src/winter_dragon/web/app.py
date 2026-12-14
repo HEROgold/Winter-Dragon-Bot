@@ -98,7 +98,15 @@ def create_app(  # noqa: PLR0913 - every collaborator the app runs with is passe
 
 
 def _to_sign_in(request: Request, _: Exception) -> Response:
-    """Send a visitor who isn't signed in to sign in; htmx follows the ``HX-Redirect`` header instead of a 303."""
-    if is_htmx(request):
-        return Response(status_code=status.HTTP_401_UNAUTHORIZED, headers={"HX-Redirect": auth.LOGIN_PATH})
-    return RedirectResponse(auth.LOGIN_PATH, status_code=status.HTTP_303_SEE_OTHER)
+    """Send a visitor who isn't signed in to sign in, and back to the page they were on after.
+
+    htmx follows the ``HX-Redirect`` header instead of a 303, and returns to the page the browser shows, not the fragment.
+    """
+    from urllib.parse import urlsplit  # noqa: PLC0415
+
+    htmx = is_htmx(request)
+    shown = request.headers.get("HX-Current-URL") if htmx else None
+    login = auth.login_url(request.url.path if shown is None else urlsplit(shown).path)
+    if htmx:
+        return Response(status_code=status.HTTP_401_UNAUTHORIZED, headers={"HX-Redirect": login})
+    return RedirectResponse(login, status_code=status.HTTP_303_SEE_OTHER)

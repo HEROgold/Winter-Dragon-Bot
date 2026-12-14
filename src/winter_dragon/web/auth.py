@@ -29,6 +29,14 @@ RETRY_ERRORS = frozenset({"consent_required", "interaction_required", "login_req
 """What Discord answers a silent (``prompt=none``) request that needs the member to act."""
 
 
+def login_url(return_to: str | None) -> str:
+    """Return where to sign in, coming back to ``return_to`` after when it is a page of this site."""
+    from urllib.parse import quote  # noqa: PLC0415
+
+    path = safe_return_path(return_to)
+    return LOGIN_PATH if path is None else f"{LOGIN_PATH}?next={quote(path)}"
+
+
 def _to_discord(request: Request, *, silent: bool) -> Response:
     """Send the visitor to Discord, remembering the ``state`` the callback must bring back."""
     state = request.session[STATE_KEY] = secrets.token_urlsafe(32)

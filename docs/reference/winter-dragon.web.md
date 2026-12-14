@@ -42,6 +42,7 @@ The dashboard's FastAPI app: its pages, the session cookie they share, and where
 Signing in with Discord and out again; the callback sets the HttpOnly session cookie, never a token.
 
 - module names: router, LOGIN_PATH, RETRY_ERRORS
+- `login_url(return_to: str | None) -> str` — Return where to sign in, coming back to ``return_to`` after when it is a page of this site.
 - `@router.get login(request: Request, next: str | None=None) -> Response` — Send the visitor to Discord to sign in, then back to ``next`` when that is a page of this site.
 - `@router.get async callback(request: Request, code: str | None=None, state: str | None=None, error: str | None=None) -> Response` — Finish signing in with the ``code`` Discord sent back, if its ``state`` is the one this session asked for.
 - `@router.post logout(request: Request) -> Response` — Sign out, and go back to the landing page.
@@ -72,7 +73,7 @@ A member as a guild's permissions see them.
 ## `winter_dragon.web.cards` — `src/winter_dragon/web/cards.py`
 Cards: one dashboard page per Discord user, channel, role or guild, linked to from reference links.
 
-- module names: router, LOGIN_PATH, NO_SUCH_CARD
+- module names: router, NO_SUCH_CARD
 - `@router.get async user_card(request: Request, user_id: int, account: SignedIn, bind: Database) -> Response` — Show a user: to themselves, to someone on a lasting team with them, and to anyone who shares a guild with them.
 - `@router.get async guild_card(request: Request, guild_id: int) -> Response` — Show a guild the viewer shares with the bot.
 - `@router.get async role_card(request: Request, guild_id: int, role_id: int) -> Response` — Show a role of a guild the viewer shares with the bot.

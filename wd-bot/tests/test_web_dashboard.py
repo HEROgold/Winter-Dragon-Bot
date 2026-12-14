@@ -207,8 +207,38 @@ def test_a_page_that_needs_sign_in_sends_you_to_sign_in(client: TestClient) -> N
     page = client.get("/me", follow_redirects=False)
     fragment = client.get("/me", headers=HTMX, follow_redirects=False)
 
-    assert (page.status_code, page.headers["location"]) == (303, "/auth/discord/login")
-    assert (fragment.status_code, fragment.headers["HX-Redirect"]) == (401, "/auth/discord/login")
+    assert (page.status_code, page.headers["location"]) == (303, "/auth/discord/login?next=/me")
+    assert (fragment.status_code, fragment.headers["HX-Redirect"]) == (401, "/auth/discord/login?next=/me")
+
+
+def test_signing_in_from_a_page_brings_you_back_to_it(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def granted(code: str) -> Granted | None:
+        return Granted(USER, frozenset()) if code == "granted" else None
+
+    monkeypatch.setattr(auth, "signed_in_user", granted)
+    to_sign_in = client.get("/profile/reminders", follow_redirects=False).headers["location"]
+    login = client.get(to_sign_in, follow_redirects=False)
+    state = parse_qs(urlsplit(login.headers["location"]).query)["state"][0]
+
+    back = client.get(f"/auth/discord/callback?code=granted&state={state}", follow_redirects=False)
+
+    assert back.headers["location"] == "/profile/reminders"
+
+
+def test_an_htmx_request_signs_in_back_to_the_page_the_browser_shows(client: TestClient) -> None:
+    headers = {**HTMX, "HX-Current-URL": "https://dragon.example/profile/reminders"}
+
+    fragment = client.get("/me", headers=headers, follow_redirects=False)
+
+    assert fragment.headers["HX-Redirect"] == "/auth/discord/login?next=/profile/reminders"
+
+
+def test_signing_in_never_returns_to_a_page_outside_the_site(client: TestClient) -> None:
+    headers = {**HTMX, "HX-Current-URL": "https://evil.example//evil.example/"}
+
+    fragment = client.get("/me", headers=headers, follow_redirects=False)
+
+    assert fragment.headers["HX-Redirect"] == "/auth/discord/login"
 
 
 def test_signing_in_needs_the_state_it_was_sent_with(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -846,7 +876,7 @@ def test_the_profile_needs_sign_in(client: TestClient) -> None:
         response = client.get(path, follow_redirects=False)
 
         assert response.status_code == 303
-        assert response.headers["location"] == auth.LOGIN_PATH
+        assert response.headers["location"] == f"{auth.LOGIN_PATH}?next={path}"
 
 
 def test_the_fuel_page_shows_a_graph_and_the_refuels_newest_first(member: TestClient, bind: Engine) -> None:
