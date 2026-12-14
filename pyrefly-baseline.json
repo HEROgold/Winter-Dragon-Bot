@@ -7925,6 +7925,20 @@
       "severity": "error"
     },
     {
+      "column": 9,
+      "path": "wd-config/src/wd_config/config.py",
+      "name": "instance-var-assign",
+      "concise_description": "Cannot set instance variable `_parser` from the class",
+      "severity": "error"
+    },
+    {
+      "column": 9,
+      "path": "wd-config/src/wd_config/config.py",
+      "name": "instance-var-assign",
+      "concise_description": "Cannot set instance variable `_has_read_config` from the class",
+      "severity": "error"
+    },
+    {
       "column": 1,
       "path": "wd-core/src/wd_core/events.py",
       "name": "missing-import",

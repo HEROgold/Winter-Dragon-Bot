@@ -73,10 +73,12 @@ class Permissions(IntFlag):
         """Check if the permission is valid for the given channel type."""
         return (not hasattr(self, "__metadata__")) or channel in self.__metadata__
 
+    @staticmethod
     def none() -> Permissions:
         """Return a Permissions object with no permissions set."""
         return Permissions(0)
 
+    @staticmethod
     def all() -> Permissions:
         """Return a Permissions object with all permissions set."""
         return ~Permissions.none()

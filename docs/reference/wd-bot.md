@@ -97,7 +97,7 @@ Flags for Cog behavior.
 ### `class Cog(LoggerMixin)`
 A wd-native feature unit: a class whose methods can be tagged with @Cog.listener().
 
-- fields: bot: Bot, flags: CogFlags
+- fields: bot: Bot, flags: ClassVar[CogFlags]
 - attributes: listener, command, component, modal, periodic
 - `async auto_load() -> None` — Load the cog if auto_load is True.
 - `@classmethod attributes_of[T](kind: type[T]) -> Generator[T]` — Yield the ``kind`` attributes defined on this cog class or inherited from its bases, by attribute name.

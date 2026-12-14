@@ -620,8 +620,8 @@ Represents the permissions a member has in a guild or channel.
   MANAGE_NICKNAMES, MANAGE_GUILD_EXPRESSIONS, MODERATE_MEMBERS, VIEW_CREATOR_MONETIZATION_ANALYTICS,
   CREATE_GUILD_EXPRESSIONS
 - `validate_channel(channel: ChannelType) -> bool` — Check if the permission is valid for the given channel type.
-- `none() -> Permissions` — Return a Permissions object with no permissions set.
-- `all() -> Permissions` — Return a Permissions object with all permissions set.
+- `@staticmethod none() -> Permissions` — Return a Permissions object with no permissions set.
+- `@staticmethod all() -> Permissions` — Return a Permissions object with all permissions set.
 
 ## `wd_discord.rate_limit` — `wd-discord/src/wd_discord/rate_limit.py`
 Utilities for handling rate limits.
