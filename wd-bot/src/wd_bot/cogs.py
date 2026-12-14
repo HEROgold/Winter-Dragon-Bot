@@ -109,7 +109,7 @@ class Cog(LoggerMixin):
     """A wd-native feature unit: a class whose methods can be tagged with @Cog.listener()."""
 
     bot: Bot
-    flags: CogFlags = default_flags
+    flags: ClassVar[CogFlags] = default_flags
     __cog_name__: ClassVar[str]
     # Deliberately not staticmethod(listener): `Cog.listener(...)` is always accessed via the
     # class (never an instance) at class-body-decoration time, so a plain function attribute
