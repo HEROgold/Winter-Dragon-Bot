@@ -69,6 +69,32 @@ async def test_a_failed_request_is_a_value(answer: httpxyz.Response | Exception)
         assert isinstance(await client.account_by_puuid(PUUID), RiotUnavailable)
 
 
+@pytest.mark.parametrize("status", [401, 403])
+async def test_a_refused_key_says_the_owner_must_renew_it_and_logs_an_error(
+    status: int,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _, client = _answer(status, {"status": {"message": "Unknown apikey", "status_code": status}})
+
+    async with client:
+        refused = await client.account_by_puuid(PUUID)
+
+    assert isinstance(refused, RiotUnavailable)
+    assert "Riot refused Winter Dragon's API key" in str(refused)
+    assert "Try again" not in str(refused)
+    assert any(record.levelname == "ERROR" and "key" in record.getMessage() for record in caplog.records)
+
+
+async def test_a_busy_riot_still_asks_to_try_again() -> None:
+    _, client = _answer(503)
+
+    async with client:
+        busy = await client.account_by_puuid(PUUID)
+
+    assert isinstance(busy, RiotUnavailable)
+    assert "Try again in a minute" in str(busy)
+
+
 async def test_without_a_key_nothing_is_sent() -> None:
     seen: list[httpxyz.Request] = []
 

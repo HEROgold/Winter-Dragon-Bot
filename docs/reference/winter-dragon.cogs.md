@@ -1033,8 +1033,8 @@ match-v5's ``MatchDto``: one game.
 ## `winter_dragon.cogs.riot.client` — `src/winter_dragon/cogs/riot/client.py`
 Ask Riot's API about accounts, ranks, Clash and games.
 
-- module names: NOT_FOUND, LOL, KEY_HEADER, ACCOUNT, ACTIVE_REGION, SUMMONER, LEAGUE_ENTRIES, CLASH_TOURNAMENTS,
-  CLASH_PLAYERS, CLASH_TEAM, MATCH_IDS, MATCH
+- module names: NOT_FOUND, KEY_REFUSED, LOL, KEY_HEADER, ACCOUNT, ACTIVE_REGION, SUMMONER, LEAGUE_ENTRIES,
+  CLASH_TOURNAMENTS, CLASH_PLAYERS, CLASH_TEAM, MATCH_IDS, MATCH
 
 ### `class RiotUnavailable(BaseError)`
 Riot couldn't be asked, refused, or answered something unexpected; the message says which, for the user.
