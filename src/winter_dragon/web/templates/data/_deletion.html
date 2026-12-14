@@ -21,7 +21,7 @@
       <div class="field">
         <label for="confirm-name">Type <strong>{{ account.username }}</strong> to confirm</label>
         <input class="input confirm-name" id="confirm-name" name="confirm_name" autocomplete="off" autofocus required>
-        {% if error %}<span class="field-error">{{ error }}</span>{% endif %}
+        {% if error %}<span class="field-error" role="alert">{{ error }}</span>{% endif %}
       </div>
       <div class="confirm-actions">
         <button class="button button-danger" type="submit">Delete my data</button>

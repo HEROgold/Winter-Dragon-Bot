@@ -524,6 +524,22 @@ def test_deleting_your_data_needs_your_username(member: TestClient, bind: Engine
     assert _alive_contents(bind) == ["mine"]
 
 
+ERROR_BOX = re.compile(r'<(?:p|span) class="field-error" role="alert">([^<]+)<')
+
+
+def test_every_form_error_is_an_alert_in_a_box(member: TestClient, client: TestClient) -> None:
+    deletion = member.post("/me/deletion", data={"csrf_token": _csrf(member), "confirm_name": "Frost"}, headers=HTMX)
+    reminder = member.post("/profile/reminders", data={"csrf_token": _csrf(member), "content": "", "when": ""}, headers=HTMX)
+
+    assert "Type frostbyte exactly" in ERROR_BOX.search(deletion.text).group(1)
+    assert ERROR_BOX.search(reminder.text) is not None
+    styles = client.get("/static/style.css").text
+    rule = re.search(r"\.field-error \{([^}]*)\}", styles)
+    assert rule is not None
+    assert "background" in rule.group(1)
+    assert "border" in rule.group(1)
+
+
 def test_deleting_your_data_hides_it_and_shows_how_far_it_got(member: TestClient, bind: Engine) -> None:
     seed(
         bind,
