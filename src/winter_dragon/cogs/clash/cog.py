@@ -20,6 +20,7 @@ lazy from wd_errors import Refused
 lazy from wd_types.clock import utc_now
 
 lazy from winter_dragon.cogs.riot.linking import LINKING_PAGE
+lazy from winter_dragon.cogs.riot.settings import NeedsRiot
 lazy from winter_dragon.config import Settings
 
 lazy from .announce import Announcer
@@ -102,7 +103,7 @@ def _setting(name: str) -> Setting:
     return Setting(name)
 
 
-class Clash(GroupCog, name="clash", description="League of Legends Clash"):
+class Clash(NeedsRiot, GroupCog, name="clash", description="League of Legends Clash"):
     """Cog for League of Legends Clash."""
 
     @property

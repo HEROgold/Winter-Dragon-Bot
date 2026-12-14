@@ -80,6 +80,27 @@ def member(bind: Engine, riot: FakeRiotClient, clock: type[Clock], monkeypatch: 
     return browser
 
 
+@pytest.mark.usefixtures("no_riot_key")
+def test_without_a_riot_api_key_the_riot_page_is_gone(member: TestClient) -> None:
+    assert member.get(PAGE).status_code == 404
+    assert member.get(f"{PAGE}/discord", follow_redirects=False).status_code == 404
+    assert f'href="{PAGE}"' not in member.get("/profile/reminders").text
+
+
+@pytest.mark.usefixtures("no_riot_key")
+def test_without_a_riot_api_key_the_landing_page_leaves_clash_out(member: TestClient) -> None:
+    page = member.get("/").text
+
+    assert "/commands/clash/" not in page
+    assert "/commands/reminder/" in page
+
+
+def test_with_a_riot_api_key_the_riot_page_and_clash_show(member: TestClient) -> None:
+    assert member.get(PAGE).status_code == 200
+    assert f'href="{PAGE}"' in member.get("/profile/reminders").text
+    assert "/commands/clash/" in member.get("/").text
+
+
 def _csrf(browser: TestClient) -> str:
     match = CSRF.search(browser.get(PAGE).text)
     assert match is not None
@@ -176,7 +197,9 @@ def test_a_stale_callback_is_refused(member: TestClient) -> None:
     assert "cancelled" in page
 
 
-def test_another_discord_accounts_connections_are_refused(member: TestClient, bind: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_another_discord_accounts_connections_are_refused(
+    member: TestClient, bind: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
     page = _share(member, monkeypatch, _connection(PUUID, "Frost#EUW"), user_id=99)
     assert "another Discord account" in page
     assert f'value="{PUUID}"' not in page

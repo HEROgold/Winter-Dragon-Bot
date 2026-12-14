@@ -12,3 +12,17 @@ class RiotSettings:
     """The regional route account-v1 is asked on (``americas``, ``asia`` or ``europe``); any of them knows every account."""
     request_timeout = CogConfig(10.0)
     """Seconds a request to Riot may take before it counts as failed."""
+
+
+def riot_ready() -> bool:
+    """Whether the bot has a Riot API key; without one the features that ask Riot are hidden."""
+    return bool(RiotSettings.api_key)
+
+
+class NeedsRiot:
+    """Mixed into a cog that asks Riot, so the cog is only loaded once the bot has a Riot API key."""
+
+    @classmethod
+    def available(cls) -> bool:
+        """Whether the bot has a Riot API key."""
+        return riot_ready()

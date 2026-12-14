@@ -174,6 +174,18 @@ async def test_add_cogs_registers_commands_before_any_other_await() -> None:
     assert bot.registry.entry("auto-ping") is not None
 
 
+async def test_a_cog_that_is_not_available_is_not_loaded(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_AutoPingCog, "available", classmethod(lambda _cls: False))
+    bot = _make_bot()
+    module = types.ModuleType("fake_ext")
+    module._AutoPingCog = _AutoPingCog  # noqa: SLF001
+
+    await bot.extensions.add_cogs(module)
+
+    assert bot.registry.entry("auto-ping") is None
+    assert "_AutoPingCog" not in bot.cogs
+
+
 class _FakeSyncer:
     def __init__(self) -> None:
         self.calls: list[tuple[object, set[Scope]]] = []

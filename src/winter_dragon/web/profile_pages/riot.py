@@ -38,6 +38,7 @@ lazy from winter_dragon.cogs.riot.linking import (
     unlink,
 )
 lazy from winter_dragon.cogs.riot.routing import RiotId
+lazy from winter_dragon.cogs.riot.settings import riot_ready
 lazy from winter_dragon.web.accounts import SignedIn, checked_csrf, visitor_zone
 lazy from winter_dragon.web.discord_oauth import connections_authorization_url, read_connections
 lazy from winter_dragon.web.profile import ProfileContext, has_rows, profile_page, render_profile_page
@@ -140,7 +141,14 @@ def _context(  # noqa: PLR0913 - the page context takes the form's state as well
     }
 
 
-@profile_page(slug=SLUG, title="Riot accounts", template="profile/riot.html", router=router, used=has_rows(LinkedAccount))
+@profile_page(
+    slug=SLUG,
+    title="Riot accounts",
+    template="profile/riot.html",
+    router=router,
+    used=has_rows(LinkedAccount),
+    available=riot_ready,
+)
 def riot_accounts(context: ProfileContext) -> dict[str, object]:
     """Return the page's context: the member's linked accounts and open icon challenges."""
     return _context(context.bind, int(context.member_id), context.zone, utc_now())

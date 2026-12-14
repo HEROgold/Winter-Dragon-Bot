@@ -11,6 +11,7 @@ lazy from wd_discord.snowflake import Snowflake
 lazy from wd_types.clock import utc_now
 
 lazy from winter_dragon.cogs.riot.client import RiotClient
+lazy from winter_dragon.cogs.riot.settings import NeedsRiot
 
 from .brackets import Budget, collect_games, finish_over, group_games, is_followed, is_over, players_of, sync_brackets
 from .tracking import (
@@ -42,7 +43,7 @@ if TYPE_CHECKING:
     from .schedule import Clash
 
 
-class ClashTracking(Cog):
+class ClashTracking(NeedsRiot, Cog):
     """Marks who is on their Clash team in the client, enters teams made in the client first, and sends the reminder.
 
     Boards come from :class:`~.registration_cog.ClashRegistrations`; this only changes the boards that exist.

@@ -9,6 +9,7 @@ lazy from wd_discord.snowflake import Snowflake
 lazy from wd_types.clock import utc_now
 
 lazy from winter_dragon.cogs.riot.client import RiotClient, RiotUnavailable
+lazy from winter_dragon.cogs.riot.settings import NeedsRiot
 
 lazy from .announce import Announcer
 lazy from .schedule import ScheduleSettings, guild_platforms, store_days
@@ -22,7 +23,7 @@ if TYPE_CHECKING:
     lazy from winter_dragon.cogs.riot.routing import Platform
 
 
-class ClashSchedule(Cog):
+class ClashSchedule(NeedsRiot, Cog):
     """Asks Riot which Clashes are on for every guild that uses Clash, then has each guild with its schedule on announce them.
 
     Each guild gets the Clash days of the platforms its members play on; see :class:`~.announce.Announcer`.

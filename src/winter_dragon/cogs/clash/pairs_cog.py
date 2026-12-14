@@ -8,6 +8,7 @@ lazy from wd_db.extension.lifecycle import alive
 
 lazy from winter_dragon.cogs.riot.client import RiotClient
 lazy from winter_dragon.cogs.riot.linking import LinkedAccount
+lazy from winter_dragon.cogs.riot.settings import NeedsRiot
 
 from .brackets import Budget
 from .pairs import PairSettings, collect_pairs, collect_ranks, opted_out, store_pairs, store_ranks
@@ -19,7 +20,7 @@ if TYPE_CHECKING:
     lazy from winter_dragon.cogs.riot.client import RiotApi
 
 
-class ClashPlayerData(Cog):
+class ClashPlayerData(NeedsRiot, Cog):
     """Keeps the pair results of every linked member who didn't opt out.
 
     Each round reads the game lists of the next few members, so a round stays under the key's rate limit and every
