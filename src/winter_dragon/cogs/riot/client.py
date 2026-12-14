@@ -39,6 +39,8 @@ if TYPE_CHECKING:
 
 NOT_FOUND = 404
 """The status Riot answers for an account, team or game it doesn't know."""
+KEY_REFUSED = frozenset({401, 403})
+"""The statuses Riot answers when it doesn't accept the API key: unknown, expired or replaced."""
 LOL = "lol"
 """The game account-v1's region endpoint is asked about."""
 KEY_HEADER = "X-Riot-Token"
@@ -169,6 +171,11 @@ class RiotClient(LoggerMixin):
             raise RiotUnavailable(msg) from error
         if response.status_code == NOT_FOUND:
             return None
+        if response.status_code in KEY_REFUSED:
+            # Retrying can't help: the key expired or was replaced, and only the bot's owner can renew it.
+            self.logger.error(t"Riot refused the API key with {response.status_code} for {response.url.path}: {response.text}")
+            msg = "Riot refused Winter Dragon's API key, so this can't work until the bot's owner renews the key."
+            raise RiotUnavailable(msg)
         if response.is_error:
             self.logger.warning(t"Riot answered {response.status_code} for {response.url.path}")
             msg = "Riot isn't answering right now. Try again in a minute."
