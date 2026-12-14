@@ -244,6 +244,13 @@ feat(riot): check icon challenges in the bot.
 - `upgrade() -> None` — Apply this revision.
 - `downgrade() -> None` — Undo this revision.
 
+## `winter_dragon.migrations.versions.2026_12_15_2fdeee4a77a7_feat_riot_let_bot_owners_trust_typed_` — `src/winter_dragon/migrations/versions/2026_12_15_2fdeee4a77a7_feat_riot_let_bot_owners_trust_typed_.py`
+feat(riot): let bot owners trust typed Riot IDs for a while.
+
+- module names: revision: str, down_revision: str | None, branch_labels: str | None, depends_on: str | None
+- `upgrade() -> None` — Apply this revision.
+- `downgrade() -> None` — Undo this revision, except the enum value Postgres can't drop.
+
 ## `winter_dragon.migrations.versions.2026_12_15_83722e88c125_fix_clash_read_a_newly_linked_server_s_` — `src/winter_dragon/migrations/versions/2026_12_15_83722e88c125_fix_clash_read_a_newly_linked_server_s_.py`
 fix(clash): read a newly linked server's Clash schedule within 15 minutes.
 
