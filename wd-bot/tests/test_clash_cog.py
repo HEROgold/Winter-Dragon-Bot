@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from wd_discord.testing import RecordingClient
 
 
-async def test_link_replies_with_a_button_to_the_linking_page(
+async def test_link_replies_with_our_own_card_and_no_discord_preview(
     make_interaction: InteractionFactory,
     discord_client: RecordingClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -41,15 +41,19 @@ async def test_link_replies_with_a_button_to_the_linking_page(
 
     await Clash.link.invoke(detached_cog(Clash), make_interaction("link"), [])
 
-    [response] = discord_client.interaction_responses()
-    data = response["data"]
-    assert data["flags"] == 64
-    assert data["content"] == (
-        "Link your Riot account on the dashboard. Linking allows Winter Dragon to collect the account's Clash and "
-        "ranked data; to opt out, unlink it or delete the data on [Your data](https://dragon.example/me)."
-    )
-    [row] = data["components"]
-    [button] = row["components"]
+    data = _sent(discord_client)["data"]
+    assert data["flags"] & 64, "only the member sees it"
+    assert data["flags"] & (1 << 15), "a Components V2 card, which Discord never previews links in"
+    assert not data.get("content")
+    [container] = data["components"]
+    assert container["type"] == 17
+    text = _panel_text(discord_client)
+    assert "Link your Riot account" in text
+    assert (
+        "Linking allows Winter Dragon to collect the account's Clash and ranked data; to opt out, unlink it or delete "
+        "the data on [Your data](<https://dragon.example/me>)."
+    ) in text
+    [button] = [c for c in _nested(data["components"]) if c["type"] == 2]
     assert button["style"] == 5
     assert button["url"] == "https://dragon.example/profile/riot"
 
