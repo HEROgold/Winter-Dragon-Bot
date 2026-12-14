@@ -14,9 +14,9 @@ from wd_discord.testing.payloads import GUILD_JSON
 from winter_dragon.cogs import import_cogs
 from winter_dragon.web import auth
 from winter_dragon.web.app import create_app
+from winter_dragon.web.cards import NO_SUCH_CARD
 from winter_dragon.web.discord_lookup import DiscordLookup
 from winter_dragon.web.discord_oauth import Granted
-from winter_dragon.web.cards import NO_SUCH_CARD
 
 
 VIEWER = User.model_validate(user_json(id="42", username="frostbyte", global_name="Frost"))
@@ -81,7 +81,7 @@ def member(browser: TestClient) -> TestClient:
 def test_a_card_needs_a_signed_in_member(browser: TestClient) -> None:
     response = browser.get("/cards/guild/7", follow_redirects=False)
 
-    assert (response.status_code, response.headers["location"]) == (303, "/auth/discord/login")
+    assert (response.status_code, response.headers["location"]) == (303, "/auth/discord/login?next=/cards/guild/7")
 
 
 def test_a_guild_the_member_shares_with_the_bot_has_a_card(member: TestClient) -> None:
