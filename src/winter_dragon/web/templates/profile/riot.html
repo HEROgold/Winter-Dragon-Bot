@@ -6,6 +6,7 @@
 {% block profile %}
 <div class="panel sectioned">
   {% if error %}<p class="field-error" role="alert">{{ error }}</p>{% endif %}
+  {% if just_linked %}<p class="field-success" role="status">Linked {{ just_linked.riot_id }} ({{ just_linked.platform.label }}). Clash and Ranked tracking follow it now.</p>{% endif %}
 
   <section aria-labelledby="accounts-title">
     <h2 id="accounts-title">Your accounts</h2>
@@ -67,11 +68,12 @@
 
     <div class="link-method" data-method="riot-id">
       {% for row in challenges %}
-        <form class="challenge" method="post" action="{{ page.path }}/challenge/{{ row.challenge.id }}/check" aria-label="Prove {{ row.challenge.riot_id }}">
+        <form class="challenge" method="post" action="{{ page.path }}/challenge/{{ row.challenge.id }}/check" aria-label="Prove {{ row.challenge.riot_id }}"
+              hx-get="{{ status_path }}?puuid={{ row.challenge.puuid }}" hx-trigger="every {{ poll_seconds }}s" hx-swap="none">
           <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
           <img src="{{ row.icon_url }}" alt="" width="64" height="64">
-          <p>To prove {{ row.challenge.riot_id }}, set your profile icon to {{ row.icon_name }}, the one shown here, in the League of Legends client, then press Check. You have until {{ row.expires.strftime("%H:%M") }}. You can change it back after.</p>
-          <button class="button button-primary" type="submit">Check</button>
+          <p>To prove {{ row.challenge.riot_id }}, set your profile icon to {{ row.icon_name }}, the one shown here, in the League of Legends client. Winter Dragon checks for you until {{ row.expires.strftime("%H:%M") }}; Riot can take a few minutes to show a new icon, and this page updates once it does. You can change it back after.</p>
+          <button class="button" type="submit">Check now</button>
         </form>
       {% endfor %}
       <form method="post" action="{{ page.path }}/challenge">

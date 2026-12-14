@@ -50,8 +50,20 @@ LINKING_PAGE = "/profile/riot"
 class LinkingSettings:
     """Settings for linking Riot accounts, in their ``cogs.ini`` section."""
 
-    challenge_minutes = CogConfig(10)
+    challenge_minutes = CogConfig(15)
     """Minutes a member has to set the challenge's icon before it expires."""
+    check_span_seconds = CogConfig(355)
+    """Seconds over which the bot checks a new challenge five times, each wait twice the last.
+
+    Riot's summoner-v4 shows a new icon only after a while it doesn't document; 355 is the gap measured on the first
+    live challenge, from starting it to the icon showing.
+    """
+    late_check_seconds = CogConfig(120)
+    """Seconds between the bot's checks of a challenge after :attr:`check_span_seconds`, until it expires."""
+    poll_seconds = CogConfig(5)
+    """Seconds between the dashboard page's looks at whether the bot linked the account."""
+    tick_seconds = CogConfig(5)
+    """Seconds between the bot's looks for challenges with a check due; a check runs at most this late."""
     last_starter_icon = CogConfig(28)
     """The highest profile icon ID every account owns; challenges pick from 0 up to it."""
     icon_url = CogConfig("https://ddragon.leagueoflegends.com/cdn/14.1.1/img/profileicon/{icon}.png")
@@ -147,6 +159,8 @@ class IconChallenge(RiotAccountRow, table=True):
 
     icon_id: int
     """The profile icon the member must set."""
+    started_at: datetime = Field(sa_type=AwareDateTime)
+    """When the member started it; the bot's checks are timed from here, see :func:`check_times`."""
     expires_at: datetime = Field(sa_type=AwareDateTime, index=True)
 
 
@@ -223,10 +237,15 @@ def linked_accounts(session: Session, user_id: int) -> Generator[LinkedAccount]:
     yield from session.exec(owned_by(LinkedAccount, member=user_id).order_by(*by_riot_id))
 
 
+def linked_account(session: Session, user_id: int, puuid: Puuid) -> LinkedAccount | None:
+    """Return the member ``user_id``'s link of the account ``puuid``, if they linked it."""
+    query = owned_by(LinkedAccount, member=user_id).where(col(LinkedAccount.puuid) == puuid).limit(1)
+    return session.exec(query).first()
+
+
 def is_linked(session: Session, user_id: int, puuid: Puuid) -> bool:
     """Whether the member ``user_id`` linked the account ``puuid``."""
-    query = owned_by(LinkedAccount, member=user_id).where(col(LinkedAccount.puuid) == puuid).limit(1)
-    return session.exec(query).first() is not None
+    return linked_account(session, user_id, puuid) is not None
 
 
 def link(session: Session, user_id: int, account: ConnectedAccount, proven_by: ProvenBy) -> LinkedAccount:
@@ -277,6 +296,33 @@ def open_challenges(session: Session, user_id: int, now: datetime) -> Generator[
     yield from session.exec(query.order_by(col(IconChallenge.expires_at)))
 
 
+FIRST_CHECKS = 5
+"""How many checks the bot spreads over :attr:`LinkingSettings.check_span_seconds`."""
+
+
+def check_times(challenge: IconChallenge) -> Generator[datetime]:
+    """Yield when the bot checks ``challenge``, earliest first, until it expires.
+
+    The first :data:`FIRST_CHECKS` back off over :attr:`LinkingSettings.check_span_seconds`, each wait twice the last,
+    so a quick member is linked soon without asking Riot every few seconds. After that the bot checks every
+    :attr:`LinkingSettings.late_check_seconds`.
+    """
+    span = LinkingSettings.check_span_seconds
+    for step in range(FIRST_CHECKS):
+        yield challenge.started_at + timedelta(seconds=span / 2 ** (FIRST_CHECKS - 1 - step))
+    late = timedelta(seconds=LinkingSettings.late_check_seconds)
+    when = challenge.started_at + timedelta(seconds=span) + late
+    while when < challenge.expires_at:
+        yield when
+        when += late
+
+
+def due_challenges(session: Session, since: datetime, now: datetime) -> list[IconChallenge]:
+    """Return the open challenges with a check due after ``since`` up to ``now``."""
+    query = alive(IconChallenge).where(col(IconChallenge.expires_at) > now)
+    return [challenge for challenge in session.exec(query) if any(since < when <= now for when in check_times(challenge))]
+
+
 def purge_expired_challenges(session: Session, now: datetime) -> int:
     """Delete every icon challenge expired at ``now``, for good; return how many. The caller commits."""
     result = session.exec(delete(IconChallenge).where(col(IconChallenge.expires_at) <= now))
@@ -321,6 +367,7 @@ async def start_challenge(  # noqa: PLR0913 - the clock and dice are passed in s
         tag_line=connected.riot_id.tag_line,
         platform=connected.platform,
         icon_id=(dice or random.SystemRandom()).choice(icons),
+        started_at=now,
         expires_at=now + timedelta(minutes=LinkingSettings.challenge_minutes),
     )
     stored = upsert(session, challenge)

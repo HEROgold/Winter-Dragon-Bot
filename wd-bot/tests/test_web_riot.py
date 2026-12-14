@@ -17,7 +17,7 @@ from wd_discord.snowflake import Snowflake
 from wd_discord.testing import RecordingClient, user_json
 
 from winter_dragon.cogs import import_cogs
-from winter_dragon.cogs.riot.linking import IconChallenge, LinkedAccount, ProvenBy, icon_name, linked_accounts
+from winter_dragon.cogs.riot.linking import IconChallenge, LinkedAccount, ProvenBy, icon_name, link, linked_accounts
 from winter_dragon.cogs.riot.routing import Platform, RiotId
 from winter_dragon.cogs.riot.testing import FakeRiotClient
 from winter_dragon.web import auth
@@ -268,6 +268,53 @@ def test_an_icon_challenge_links_the_account(member: TestClient, bind: Engine, r
 
     assert _linked(bind) == [(PUUID, ProvenBy.ICON_CHALLENGE)]
     assert "Profile icon" in member.get(PAGE).text
+
+
+STATUS = f"{PAGE}/challenge/status?puuid={PUUID}"
+
+
+def test_an_open_challenge_polls_its_status_while_the_bot_checks(member: TestClient) -> None:
+    member.post(f"{PAGE}/challenge", data={"csrf_token": _csrf(member), "riot_id": "Frost#EUW"})
+
+    page = member.get(PAGE).text
+
+    assert f'hx-get="{STATUS}"' in page
+    assert 'hx-trigger="every 5s"' in page
+    assert "Winter Dragon checks for you" in page
+
+
+def test_the_status_waits_then_sends_the_browser_to_a_success_box(
+    member: TestClient,
+    bind: Engine,
+    riot: FakeRiotClient,
+) -> None:
+    member.post(f"{PAGE}/challenge", data={"csrf_token": _csrf(member), "riot_id": "Frost#EUW"})
+    challenge = _challenge(bind)
+    assert member.get(STATUS).status_code == 204
+
+    riot.set_icon(PUUID, challenge.icon_id)
+    with Session(bind) as session:
+        linked = link(session, MEMBER_ID, challenge.connected, ProvenBy.ICON_CHALLENGE)
+        session.delete(session.get(IconChallenge, challenge.id))
+        session.commit()
+        linked_id = linked.id
+
+    answer = member.get(STATUS)
+    assert answer.headers["HX-Redirect"] == f"{PAGE}/linked/{linked_id}"
+    page = member.get(f"{PAGE}/linked/{linked_id}").text
+    assert 'class="field-success"' in page
+    assert "Linked Frost#EUW" in page
+
+
+def test_a_gone_challenge_reloads_the_page(member: TestClient, bind: Engine, clock: type[Clock]) -> None:
+    member.post(f"{PAGE}/challenge", data={"csrf_token": _csrf(member), "riot_id": "Frost#EUW"})
+    clock.now = NOW + timedelta(minutes=16)
+
+    assert member.get(STATUS).headers["HX-Refresh"] == "true"
+
+
+def test_someone_elses_link_shows_no_success_box(member: TestClient) -> None:
+    assert 'class="field-success"' not in member.get(f"{PAGE}/linked/999").text
 
 
 def test_a_failed_check_says_why(member: TestClient, bind: Engine) -> None:

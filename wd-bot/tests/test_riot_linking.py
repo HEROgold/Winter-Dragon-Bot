@@ -15,8 +15,10 @@ from wd_errors import Refused
 from winter_dragon.cogs.riot.linking import (
     IconChallenge,
     LinkedAccount,
+    LinkingSettings,
     ProvenBy,
     check_challenge,
+    check_times,
     connected_accounts,
     icon_name,
     link,
@@ -194,6 +196,21 @@ async def test_a_challenge_asks_for_another_starter_icon(bind: Engine, riot: Fak
 )
 def test_a_starter_icon_goes_by_its_client_name(icon_id: int, name: str) -> None:
     assert icon_name(icon_id) == name
+
+
+async def test_a_challenge_is_checked_five_times_over_the_span_then_every_few_minutes(
+    bind: Engine,
+    riot: FakeRiotClient,
+) -> None:
+    with Session(bind) as session:
+        challenge = await start_challenge(session, riot, MEMBER, RiotId("Frost", "EUW"), NOW, random.Random(1))
+    span, late = LinkingSettings.check_span_seconds, LinkingSettings.late_check_seconds
+    window = LinkingSettings.challenge_minutes * 60
+
+    seconds = [(when - NOW).total_seconds() for when in check_times(challenge)]
+
+    assert seconds[:5] == [span / 16, span / 8, span / 4, span / 2, span]
+    assert seconds[5:] == [span + late * step for step in range(1, 10) if span + late * step < window]
 
 
 async def test_a_passed_challenge_links_the_account(bind: Engine, riot: FakeRiotClient) -> None:
