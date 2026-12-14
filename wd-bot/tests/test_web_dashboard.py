@@ -7,6 +7,7 @@ import sys
 import textwrap
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from importlib.metadata import version
 from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urlsplit
 from zoneinfo import ZoneInfo
@@ -132,8 +133,17 @@ def test_assets_load_over_the_scheme_the_page_was_opened_on(client: TestClient) 
     # Behind a TLS-terminating proxy the server sees plain http; an absolute http:// link is blocked as mixed content.
     page = client.get("/").text
 
-    assert 'href="/static/style.css"' in page
-    assert 'src="/static/htmx.min.js"' in page
+    assert 'href="/static/style.css?v=' in page
+    assert 'src="/static/htmx.min.js?v=' in page
+
+
+def test_assets_carry_the_release_so_a_new_release_is_fetched_fresh(client: TestClient) -> None:
+    release = version("winter-dragon")
+
+    page = client.get("/").text
+
+    assert f'href="/static/style.css?v={release}"' in page
+    assert f'src="/static/htmx.min.js?v={release}"' in page
 
 
 def test_the_signpost_says_what_a_member_will_find(client: TestClient, bind: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
