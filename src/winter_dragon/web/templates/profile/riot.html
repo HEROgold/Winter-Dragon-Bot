@@ -78,7 +78,11 @@
       {% endfor %}
       <form method="post" action="{{ page.path }}/challenge">
         <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+        {% if trusted_until %}
+        <p>Type your Riot ID. Until {{ trusted_until.strftime("%H:%M") }}, Winter Dragon trusts typed Riot IDs, so the account links at once with no profile icon.</p>
+        {% else %}
         <p>Type your Riot ID. Winter Dragon picks a starter icon for you to set in the client within {{ challenge_minutes }} minutes, which proves the account is yours.</p>
+        {% endif %}
         <div class="field">
           <label for="riot_id">Riot ID</label>
           <input class="input" id="riot_id" name="riot_id" placeholder="Name#TAG" value="{{ riot_id }}" required>

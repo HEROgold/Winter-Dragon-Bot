@@ -25,6 +25,7 @@ from winter_dragon.cogs.riot.linking import (
     icon_name,
     link,
     linked_accounts,
+    trust_until,
 )
 from winter_dragon.cogs.riot.routing import Platform, RiotId
 from winter_dragon.cogs.riot.testing import FakeRiotClient
@@ -254,7 +255,9 @@ def test_a_stale_callback_is_refused(member: TestClient) -> None:
 
 
 def test_another_discord_accounts_connections_are_refused(
-    member: TestClient, bind: Engine, monkeypatch: pytest.MonkeyPatch
+    member: TestClient,
+    bind: Engine,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     page = _share(member, monkeypatch, _connection(PUUID, "Frost#EUW"), user_id=99)
     assert "another Discord account" in page
@@ -325,6 +328,20 @@ def test_a_gone_challenge_reloads_the_page(member: TestClient, bind: Engine, clo
     clock.now = NOW + timedelta(minutes=16)
 
     assert member.get(STATUS).headers["HX-Refresh"] == "true"
+
+
+def test_while_trust_is_on_a_typed_riot_id_links_at_once(member: TestClient, bind: Engine) -> None:
+    with Session(bind) as session:
+        trust_until(session, NOW + timedelta(hours=2), 9)
+        session.commit()
+    assert "trusts typed Riot IDs" in member.get(PAGE).text
+
+    page = member.post(f"{PAGE}/challenge", data={"csrf_token": _csrf(member), "riot_id": "frost#euw"}).text
+
+    assert _linked(bind) == [(PUUID, ProvenBy.TRUSTED)]
+    assert "Linked Frost#EUW" in page
+    with Session(bind) as session:
+        assert session.exec(select(IconChallenge)).all() == []
 
 
 def test_someone_elses_link_shows_no_success_box(member: TestClient) -> None:

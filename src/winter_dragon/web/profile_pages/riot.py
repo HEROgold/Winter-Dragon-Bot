@@ -33,11 +33,13 @@ lazy from winter_dragon.cogs.riot.linking import (
     connected_accounts,
     icon_name,
     link,
+    link_trusted,
     linked_account,
     linked_accounts,
     open_challenges,
     purge_expired_challenges,
     start_challenge,
+    trusted_until,
     unlink,
 )
 lazy from winter_dragon.cogs.riot.routing import RiotId
@@ -142,6 +144,7 @@ def _context(  # noqa: PLR0913 - the page context takes the form's state as well
     with Session(bind) as session:
         linked = list(linked_accounts(session, user_id))
         challenges = [ChallengeRow(row, zone) for row in open_challenges(session, user_id, now)]
+        trust_ends = trusted_until(session, now)
         collecting = user_id not in opted_out(session)
     linked_puuids = {row.puuid for row in linked}
     # The Riot ID side opens while a challenge waits or the typed ID was refused; accounts found through Discord win.
@@ -154,6 +157,7 @@ def _context(  # noqa: PLR0913 - the page context takes the form's state as well
         "found": None if found is None else [account for account in found if account.puuid not in linked_puuids],
         "error": error,
         "just_linked": just_linked,
+        "trusted_until": None if trust_ends is None else trust_ends.astimezone(zone),
         "riot_id": riot_id,
         "discord_path": DISCORD_PATH,
         "connections_help": CONNECTIONS_HELP,
@@ -302,7 +306,7 @@ async def new_challenge(
     riot: Riot,
     riot_id: Annotated[str, Form()] = "",
 ) -> Response:
-    """Open an icon challenge for the account going by the typed Riot ID."""
+    """Open an icon challenge for the account going by the typed Riot ID; while trust is on, link it at once."""
     parsed = RiotId.parse(riot_id)
     if parsed is None:
         message = "Type your Riot ID as Name#TAG."
@@ -315,10 +319,15 @@ async def new_challenge(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         )
     now = utc_now()
+    linked_id: int | None = None
+    linked: LinkedAccount | None = None
     with Session(bind) as session:
         purge_expired_challenges(session, now)
         try:
-            await start_challenge(session, riot, int(account.id), parsed, now)
+            if trusted_until(session, now) is not None:
+                linked = await link_trusted(session, riot, int(account.id), parsed, now=now)
+            else:
+                await start_challenge(session, riot, int(account.id), parsed, now)
         except Refused as refused:
             session.commit()
             return _respond(
@@ -330,7 +339,9 @@ async def new_challenge(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             )
         session.commit()
-    return see_other(PATH)
+        if linked is not None:
+            linked_id = linked.id
+    return _to_linked(linked_id)
 
 
 @router.post("/challenge/{challenge_id}/check", dependencies=[Depends(checked_csrf)])

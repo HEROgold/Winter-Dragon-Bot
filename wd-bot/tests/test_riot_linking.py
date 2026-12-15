@@ -20,12 +20,16 @@ from winter_dragon.cogs.riot.linking import (
     check_challenge,
     check_times,
     connected_accounts,
+    end_trust,
     icon_name,
     link,
+    link_trusted,
     linked_accounts,
     pending_notices,
     purge_expired_challenges,
     start_challenge,
+    trust_until,
+    trusted_until,
     unlink,
 )
 from winter_dragon.cogs.riot.routing import Platform, RiotId
@@ -206,6 +210,48 @@ async def test_a_challenge_asks_for_another_starter_icon(bind: Engine, riot: Fak
 )
 def test_a_starter_icon_goes_by_its_client_name(icon_id: int, name: str) -> None:
     assert icon_name(icon_id) == name
+
+
+OWNER = 9
+
+
+async def test_while_trust_is_on_a_typed_riot_id_links_without_an_icon(bind: Engine, riot: FakeRiotClient) -> None:
+    with Session(bind) as session:
+        trust_until(session, NOW + timedelta(hours=2), OWNER)
+        assert trusted_until(session, NOW) == NOW + timedelta(hours=2)
+
+        linked = await link_trusted(session, riot, MEMBER, RiotId("frost", "euw"), now=NOW)
+        session.commit()
+
+        assert (linked.puuid, linked.riot_id, linked.proven_by) == (PUUID, RiotId("Frost", "EUW"), ProvenBy.TRUSTED)
+        assert ProvenBy.TRUSTED.label == "Trusted Riot ID"
+        assert session.exec(select(IconChallenge)).all() == []
+        assert trusted_until(session, NOW + timedelta(hours=2)) is None
+
+
+async def test_trust_can_be_ended_early_and_refuses_after(bind: Engine, riot: FakeRiotClient) -> None:
+    with Session(bind) as session:
+        trust_until(session, NOW + timedelta(hours=2), OWNER)
+        end_trust(session)
+        assert trusted_until(session, NOW) is None
+        with pytest.raises(Refused, match="icon"):
+            await link_trusted(session, riot, MEMBER, RiotId("Frost", "EUW"), now=NOW)
+
+
+@pytest.mark.parametrize(
+    ("riot_id", "message"), [(RiotId("Nobody", "0000"), "No Riot account"), (RiotId("Frost", "EUW"), "already linked")]
+)
+async def test_a_trusted_link_refuses_what_a_challenge_refuses(
+    bind: Engine,
+    riot: FakeRiotClient,
+    riot_id: RiotId,
+    message: str,
+) -> None:
+    with Session(bind) as session:
+        trust_until(session, NOW + timedelta(hours=2), OWNER)
+        await link_trusted(session, riot, MEMBER, RiotId("Frost", "EUW"), now=NOW)
+        with pytest.raises(Refused, match=message):
+            await link_trusted(session, riot, MEMBER, riot_id, now=NOW)
 
 
 async def test_a_challenge_is_checked_five_times_over_the_span_then_every_few_minutes(
