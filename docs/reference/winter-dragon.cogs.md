@@ -1099,6 +1099,14 @@ Asks Riot's API; use as ``async with RiotClient() as riot``.
 ## `winter_dragon.cogs.riot.cog` — `src/winter_dragon/cogs/riot/cog.py`
 Background upkeep of the Riot linking tables, which the bot runs whatever feature uses them.
 
+### `class IconChecks(NeedsRiot, Cog)`
+Checks open icon challenges on their schedule, and links each account once it wears its icon.
+
+- fields: checked_until: datetime | None
+- `riot() -> RiotApi` — Return the client the bot asks Riot with; tests replace it with a fake.
+- `@Cog.periodic async check_challenges() -> None` — Check the challenges with a check due since the last tick.
+- `async check_due(since: datetime, now: datetime) -> int` — Check every open challenge with a check due after ``since`` up to ``now``; return how many were checked.
+
 ### `class RiotAccounts(Cog)`
 Deletes expired icon challenges for good, every :attr:`LinkingSettings.challenge_minutes` minutes.
 
@@ -1107,15 +1115,18 @@ Deletes expired icon challenges for good, every :attr:`LinkingSettings.challenge
 ## `winter_dragon.cogs.riot.linking` — `src/winter_dragon/cogs/riot/linking.py`
 Linking a Riot account to a member, once they proved they own it.
 
-- module names: RIOT_CONNECTION, LINKING_PAGE, STARTER_ICON_NAMES, LINKED_CHANNEL
+- module names: RIOT_CONNECTION, LINKING_PAGE, STARTER_ICON_NAMES, LINKED_CHANNEL, FIRST_CHECKS
 - `icon_name(icon_id: int) -> str` — Return the name the League client shows for the profile icon ``icon_id``, or ``icon <id>`` past the starter icons.
 - `async connected_accounts(riot: RiotApi, connections: Iterable[UserConnection]) -> list[ConnectedAccount]` — Return the League accounts behind the verified Riot connections among ``connections``, each once.
 - `linked_accounts(session: Session, user_id: int) -> Generator[LinkedAccount]` — Yield the member ``user_id``'s linked accounts, by Riot ID.
+- `linked_account(session: Session, user_id: int, puuid: Puuid) -> LinkedAccount | None` — Return the member ``user_id``'s link of the account ``puuid``, if they linked it.
 - `is_linked(session: Session, user_id: int, puuid: Puuid) -> bool` — Whether the member ``user_id`` linked the account ``puuid``.
 - `link(session: Session, user_id: int, account: ConnectedAccount, proven_by: ProvenBy) -> LinkedAccount` — Link ``account`` to the member ``user_id``, proven by ``proven_by``; linking it again refreshes its Riot ID.
 - `pending_notices(session: Session) -> Generator[LinkNotice]` — Yield the links the bot hasn't told their members about yet, oldest first.
 - `unlink(session: Session, user_id: int, linked_id: int | None) -> bool` — Unlink the member ``user_id``'s linked account ``linked_id``; whether there was one. The caller commits.
 - `open_challenges(session: Session, user_id: int, now: datetime) -> Generator[IconChallenge]` — Yield the member ``user_id``'s icon challenges that haven't expired at ``now``, soonest to expire first.
+- `check_times(challenge: IconChallenge) -> Generator[datetime]` — Yield when the bot checks ``challenge``, earliest first, until it expires.
+- `due_challenges(session: Session, since: datetime, now: datetime) -> list[IconChallenge]` — Return the open challenges with a check due after ``since`` up to ``now``.
 - `purge_expired_challenges(session: Session, now: datetime) -> int` — Delete every icon challenge expired at ``now``, for good; return how many. The caller commits.
 - `async start_challenge(session: Session, riot: RiotApi, user_id: int, riot_id: RiotId, now: datetime, dice: random.Random | None=None) -> IconChallenge` — Open an icon challenge for the account going by ``riot_id``, replacing the member's open one for it.
 - `async check_challenge(session: Session, riot: RiotApi, user_id: int, challenge_id: int | None, now: datetime) -> LinkedAccount` — Link the account of the member ``user_id``'s challenge ``challenge_id`` if it wears the challenge's icon at ``now``.
@@ -1123,7 +1134,8 @@ Linking a Riot account to a member, once they proved they own it.
 ### `class LinkingSettings`
 Settings for linking Riot accounts, in their ``cogs.ini`` section.
 
-- attributes: challenge_minutes, last_starter_icon, icon_url
+- attributes: challenge_minutes, check_span_seconds, late_check_seconds, poll_seconds, tick_seconds, last_starter_icon,
+  icon_url
 
 ### `class ProvenBy(StrEnum)`
 How a member proved they own a linked account.
@@ -1147,7 +1159,7 @@ A Riot account a member proved is theirs; Clash and Ranked tracking follow it. `
 ### `class IconChallenge(RiotAccountRow, table=True)`
 An open icon challenge: the member links the account once it wears ``icon_id``, before ``expires_at``.
 
-- fields: icon_id: int, expires_at: datetime
+- fields: icon_id: int, started_at: datetime, expires_at: datetime
 
 ### `class LinkNotice(RiotAccountRow, table=True)`
 A link the bot still has to tell its member about; written with the link, soft-deleted once told.

@@ -15,8 +15,10 @@ from wd_errors import Refused
 from winter_dragon.cogs.riot.linking import (
     IconChallenge,
     LinkedAccount,
+    LinkingSettings,
     ProvenBy,
     check_challenge,
+    check_times,
     connected_accounts,
     icon_name,
     link,
@@ -39,6 +41,12 @@ MEMBER = 42
 OTHER = 7
 PUUID = "a" * 78
 SECOND = "b" * 78
+
+
+@pytest.fixture(autouse=True)
+def ten_minute_challenges(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pin the challenge window these tests count with, whatever the local ``cogs.ini`` holds."""
+    monkeypatch.setattr(LinkingSettings, "challenge_minutes", 10)
 
 
 @pytest.fixture
@@ -123,7 +131,11 @@ async def test_every_link_leaves_a_notice_for_the_bot_to_tell_the_member(bind: E
         link(session, MEMBER, account, ProvenBy.DISCORD_CONNECTION)
         session.commit()
         [notice] = pending_notices(session)
-        assert (notice.user_id, notice.riot_id, notice.proven_by) == (MEMBER, RiotId("Frost", "EUW"), ProvenBy.DISCORD_CONNECTION)
+        assert (notice.user_id, notice.riot_id, notice.proven_by) == (
+            MEMBER,
+            RiotId("Frost", "EUW"),
+            ProvenBy.DISCORD_CONNECTION,
+        )
 
 
 async def test_two_members_may_link_the_same_account(bind: Engine, riot: FakeRiotClient) -> None:
@@ -196,6 +208,21 @@ def test_a_starter_icon_goes_by_its_client_name(icon_id: int, name: str) -> None
     assert icon_name(icon_id) == name
 
 
+async def test_a_challenge_is_checked_five_times_over_the_span_then_every_few_minutes(
+    bind: Engine,
+    riot: FakeRiotClient,
+) -> None:
+    with Session(bind) as session:
+        challenge = await start_challenge(session, riot, MEMBER, RiotId("Frost", "EUW"), NOW, random.Random(1))
+    span, late = LinkingSettings.check_span_seconds, LinkingSettings.late_check_seconds
+    window = LinkingSettings.challenge_minutes * 60
+
+    seconds = [(when - NOW).total_seconds() for when in check_times(challenge)]
+
+    assert seconds[:5] == [span / 16, span / 8, span / 4, span / 2, span]
+    assert seconds[5:] == [span + late * step for step in range(1, 10) if span + late * step < window]
+
+
 async def test_a_passed_challenge_links_the_account(bind: Engine, riot: FakeRiotClient) -> None:
     with Session(bind) as session:
         challenge = await start_challenge(session, riot, MEMBER, RiotId("Frost", "EUW"), NOW, random.Random(1))
@@ -240,7 +267,12 @@ async def test_starting_again_replaces_the_open_challenge(bind: Engine, riot: Fa
     with Session(bind) as session:
         await start_challenge(session, riot, MEMBER, RiotId("Frost", "EUW"), NOW, random.Random(1))
         later = await start_challenge(
-            session, riot, MEMBER, RiotId("Frost", "EUW"), NOW + timedelta(minutes=5), random.Random(2),
+            session,
+            riot,
+            MEMBER,
+            RiotId("Frost", "EUW"),
+            NOW + timedelta(minutes=5),
+            random.Random(2),
         )
         session.commit()
         assert [row.id for row in session.exec(alive(IconChallenge))] == [later.id]

@@ -15,7 +15,8 @@ from pydantic import TypeAdapter
 lazy from fastapi import Request, status
 lazy from fastapi.responses import RedirectResponse
 lazy from sqlmodel import Session
-lazy from starlette.responses import Response  # noqa: TC002 - FastAPI resolves route annotations at runtime
+lazy from starlette.responses import Response
+lazy from wd_db.extension.lifecycle import alive_by_id
 lazy from wd_errors import Refused
 lazy from wd_types.clock import utc_now
 
@@ -32,6 +33,7 @@ lazy from winter_dragon.cogs.riot.linking import (
     connected_accounts,
     icon_name,
     link,
+    linked_account,
     linked_accounts,
     open_challenges,
     purge_expired_challenges,
@@ -66,6 +68,10 @@ DISCORD_PATH = f"{PATH}/discord"
 """Where Link with Discord starts."""
 CALLBACK_PATH = f"{DISCORD_PATH}/callback"
 """Where Discord sends the browser back to after the member shared their connections."""
+LINKED_PATH = f"{PATH}/linked"
+"""Where the page confirms an account just linked, by its ID."""
+STATUS_PATH = f"{PATH}/challenge/status"
+"""What the page polls while an icon challenge is open, to learn when the bot linked the account."""
 STATE_KEY = "riot_oauth_state"
 """The session key holding the OAuth2 ``state`` of a connections request in progress."""
 FOUND_KEY = "riot_found"
@@ -127,8 +133,12 @@ def _context(  # noqa: PLR0913 - the page context takes the form's state as well
     found: list[ConnectedAccount] | None = None,
     error: str | None = None,
     riot_id: str = "",
+    just_linked: LinkedAccount | None = None,
 ) -> dict[str, object]:
-    """Return the template context of the Riot accounts page for the member ``user_id``."""
+    """Return the template context of the Riot accounts page for the member ``user_id``.
+
+    ``just_linked`` is an account the member linked a moment ago, which the page confirms in a success box.
+    """
     with Session(bind) as session:
         linked = list(linked_accounts(session, user_id))
         challenges = [ChallengeRow(row, zone) for row in open_challenges(session, user_id, now)]
@@ -143,10 +153,13 @@ def _context(  # noqa: PLR0913 - the page context takes the form's state as well
         "challenges": challenges,
         "found": None if found is None else [account for account in found if account.puuid not in linked_puuids],
         "error": error,
+        "just_linked": just_linked,
         "riot_id": riot_id,
         "discord_path": DISCORD_PATH,
         "connections_help": CONNECTIONS_HELP,
         "challenge_minutes": LinkingSettings.challenge_minutes,
+        "status_path": STATUS_PATH,
+        "poll_seconds": LinkingSettings.poll_seconds,
     }
 
 
@@ -171,11 +184,56 @@ def _respond(  # noqa: PLR0913 - the form's state is part of what's rendered
     found: list[ConnectedAccount] | None = None,
     error: str | None = None,
     riot_id: str = "",
+    just_linked: LinkedAccount | None = None,
     status_code: int = status.HTTP_200_OK,
 ) -> Response:
-    """Render the Riot accounts page, with accounts found through Discord or an error when given."""
-    context = _context(bind, int(account.id), visitor_zone(request), utc_now(), found=found, error=error, riot_id=riot_id)
+    """Render the Riot accounts page, with accounts found through Discord, an error, or a fresh link when given."""
+    context = _context(
+        bind,
+        int(account.id),
+        visitor_zone(request),
+        utc_now(),
+        found=found,
+        error=error,
+        riot_id=riot_id,
+        just_linked=just_linked,
+    )
     return render_profile_page(request, SLUG, context, status_code=status_code)
+
+
+def _to_linked(linked_id: int | None) -> Response:
+    """Send the browser to the page confirming the linked account ``linked_id``, or to the plain page without one."""
+    return see_other(PATH if linked_id is None else f"{LINKED_PATH}/{linked_id}")
+
+
+@router.get("/linked/{linked_id}")
+def linked_page(request: Request, linked_id: int, account: SignedIn, bind: Database) -> Response:
+    """Show the page with a success box for the member's linked account ``linked_id``; someone else's shows none."""
+    with Session(bind) as session:
+        row = alive_by_id(session, LinkedAccount, linked_id)
+        if row is not None:
+            session.expunge(row)
+    mine = row if row is not None and row.user_id == int(account.id) else None
+    return _respond(request, account, bind, just_linked=mine)
+
+
+@router.get("/challenge/status")
+def challenge_status(puuid: str, account: SignedIn, bind: Database) -> Response:
+    """Tell the page polling an open challenge for ``puuid`` whether the bot linked the account yet.
+
+    Linked: an ``HX-Redirect`` to the page confirming it. Still open: 204, so the page keeps polling. Gone (expired or
+    replaced): ``HX-Refresh``, so the page shows what is left.
+    """
+    user_id = int(account.id)
+    with Session(bind) as session:
+        linked = linked_account(session, user_id, puuid)
+        linked_id = None if linked is None else linked.id
+        waiting = any(row.puuid == puuid for row in open_challenges(session, user_id, utc_now()))
+    if linked_id is not None:
+        return Response(headers={"HX-Redirect": f"{LINKED_PATH}/{linked_id}"})
+    if waiting:
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+    return Response(headers={"HX-Refresh": "true"})
 
 
 @router.get("/discord")
@@ -226,11 +284,14 @@ def link_found(
     found = _found(request)
     request.session.pop(FOUND_KEY, None)
     with Session(bind) as session:
-        for connected in found:
-            if connected.puuid in picked:
-                link(session, int(account.id), connected, ProvenBy.DISCORD_CONNECTION)
+        linked = [
+            link(session, int(account.id), connected, ProvenBy.DISCORD_CONNECTION)
+            for connected in found
+            if connected.puuid in picked
+        ]
         session.commit()
-    return see_other(PATH)
+        first_id = linked[0].id if linked else None
+    return _to_linked(first_id)
 
 
 @router.post("/challenge", dependencies=[Depends(checked_csrf)])
@@ -280,15 +341,16 @@ async def check_icon(
     bind: Database,
     riot: Riot,
 ) -> Response:
-    """Link the challenge's account if it wears the challenge's icon now, or say why not."""
+    """Link the challenge's account if it wears the challenge's icon now, or say why not; the bot checks it too."""
     with Session(bind) as session:
         try:
-            await check_challenge(session, riot, int(account.id), challenge_id, utc_now())
+            linked = await check_challenge(session, riot, int(account.id), challenge_id, utc_now())
         except Refused as refused:
             session.commit()
             return _respond(request, account, bind, error=refused.message, status_code=status.HTTP_422_UNPROCESSABLE_CONTENT)
         session.commit()
-    return see_other(PATH)
+        linked_id = linked.id
+    return _to_linked(linked_id)
 
 
 @router.post("/{linked_id}/unlink", dependencies=[Depends(checked_csrf)])

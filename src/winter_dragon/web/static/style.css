@@ -11,6 +11,7 @@
   --route: #1e5aa0;
   --route-dark: #174680;
   --ember: #b83a2b;
+  --pine: #2f6f4e;
 
   --font: "Archivo", system-ui, sans-serif;
   --narrow: 72%;
@@ -646,6 +647,7 @@ img.avatar { object-fit: cover; }
 .stop-meta button.remove { min-height: 2.5rem; padding: 0 0.5rem; border: 0; background: none; font: inherit; font-weight: 600; cursor: pointer; }
 /* An error is a box in ember, the one colour that means something went wrong, so it can't be read past as plain text. */
 .field-error { display: block; margin: 0; padding: 0.6rem 0.85rem; border: 1px solid #b83a2b66; border-inline-start: 4px solid var(--ember); border-radius: var(--radius-control); background: #b83a2b14; color: var(--granite); font-size: 0.95rem; font-weight: 600; }
+.field-success { display: block; margin: 0; padding: 0.6rem 0.85rem; border: 1px solid #2f6f4e66; border-inline-start: 4px solid var(--pine); border-radius: var(--radius-control); background: #2f6f4e14; color: var(--granite); font-size: 0.95rem; font-weight: 600; }
 .input.every-days { display: inline-block; width: 4.5rem; padding: 0.2rem 0.4rem; }
 .input.confirm-name { max-width: 20rem; }
 .deletion-start { margin-top: 1rem; }

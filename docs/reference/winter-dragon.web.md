@@ -298,14 +298,17 @@ The reminders due on one day, under its heading.
 ## `winter_dragon.web.profile_pages.riot` — `src/winter_dragon/web/profile_pages/riot.py`
 The Profile's Riot accounts page: link a Riot account through Discord or an icon challenge, and unlink one.
 
-- module names: router, PATH, SLUG, DISCORD_PATH, CALLBACK_PATH, STATE_KEY, FOUND_KEY, FOUND, CONNECTIONS_HELP, Riot
+- module names: router, PATH, SLUG, DISCORD_PATH, CALLBACK_PATH, LINKED_PATH, STATUS_PATH, STATE_KEY, FOUND_KEY, FOUND,
+  CONNECTIONS_HELP, Riot
 - `riot_api(request: Request) -> RiotApi` — Return the Riot API the app was created with; a FastAPI dependency.
 - `@profile_page riot_accounts(context: ProfileContext) -> dict[str, object]` — Return the page's context: the member's linked accounts and open icon challenges.
+- `@router.get linked_page(request: Request, linked_id: int, account: SignedIn, bind: Database) -> Response` — Show the page with a success box for the member's linked account ``linked_id``; someone else's shows none.
+- `@router.get challenge_status(puuid: str, account: SignedIn, bind: Database) -> Response` — Tell the page polling an open challenge for ``puuid`` whether the bot linked the account yet.
 - `@router.get to_discord(request: Request, _: SignedIn) -> Response` — Send the member to Discord to share their connections.
 - `@router.get async from_discord(request: Request, account: SignedIn, bind: Database, riot: Riot, code: str | None=None, state: str | None=None, error: str | None=None) -> Response` — Read the Riot connections of the member who granted ``code``, and show the accounts behind them to pick from.
 - `@router.post link_found(request: Request, account: SignedIn, bind: Database, puuid: list[str] | None=None) -> Response` — Link the ticked accounts among those found through Discord; others are ignored.
 - `@router.post async new_challenge(request: Request, account: SignedIn, bind: Database, riot: Riot, riot_id: str='') -> Response` — Open an icon challenge for the account going by the typed Riot ID.
-- `@router.post async check_icon(request: Request, challenge_id: int, account: SignedIn, bind: Database, riot: Riot) -> Response` — Link the challenge's account if it wears the challenge's icon now, or say why not.
+- `@router.post async check_icon(request: Request, challenge_id: int, account: SignedIn, bind: Database, riot: Riot) -> Response` — Link the challenge's account if it wears the challenge's icon now, or say why not; the bot checks it too.
 - `@router.post unlink_account(linked_id: int, account: SignedIn, bind: Database) -> Response` — Unlink the member's linked account ``linked_id``; someone else's, or one already gone, is left be.
 - `@router.post choose_collection(choice: str, account: SignedIn, bind: Database) -> Response` — Turn the collection of the member's pair results off (``off``) or on (``on``); any other choice is left be.
 
