@@ -71,7 +71,8 @@ https://docs.discord.com/developers/topics/teams#data-models-team-object.
 Pydantic v2 models for the Discord v10 Channel object.
 
 - exports: Channel, ChannelParams, DefaultReaction, ForumLayoutType, ForumTag, GuildChannelParams, OverwriteParams,
-  OverwriteType, PermissionOverwrite, SortOrderType, ThreadMember, ThreadMetadata, VideoQualityMode
+  OverwriteType, PermissionOverwrite, SortOrderType, ThreadArchiveMinutes, ThreadMember, ThreadMetadata,
+  VideoQualityMode
 
 ## `wd_discord.resources.channel.channel` — `wd-discord/src/wd_discord/resources/channel/channel.py`
 The Discord Channel object model.
@@ -162,6 +163,11 @@ A new guild channel or category; Discord requires its name.
 
 ## `wd_discord.resources.channel.thread` — `wd-discord/src/wd_discord/resources/channel/thread.py`
 Thread metadata and member models for the Discord Channel object.
+
+### `class ThreadArchiveMinutes(IntEnum)`
+After how many minutes without messages Discord archives a thread (https://docs.discord.com/developers/resources/channel#thread-metadata-object).
+
+- attributes: HOUR, DAY, THREE_DAYS, WEEK
 
 ### `class ThreadMetadata(DiscordModel)`
 https://docs.discord.com/developers/resources/channel#thread-metadata-object.

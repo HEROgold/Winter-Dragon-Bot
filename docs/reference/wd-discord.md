@@ -561,11 +561,16 @@ The settings of a guild channel to create or change.
 - fields: name: str, type: int, topic: str, position: int, bitrate: int, user_limit: int, rate_limit_per_user: int,
   nsfw: bool, parent_id: str, permission_overwrites: list[OverwritePayload]
 
+### `class ThreadPayload(TypedDict, total=False)`
+The settings of a thread to start.
+
+- fields: name: str, auto_archive_duration: int
+
 ### `class RequestKwargs(TypedDict, total=False, closed=True)`
 The keyword arguments accepted by :meth:`Client.request` and its convenience methods.
 
 - fields: content: RequestContent, data: RequestData, files: RequestFiles, json: JsonPayload | MessageData |
-  ChannelPayload | MemberPayload | ScheduledEventPayload | OverwritePayload | list[JsonPayload], params:
+  ChannelPayload | MemberPayload | ScheduledEventPayload | OverwritePayload | ThreadPayload | list[JsonPayload], params:
   QueryParamTypes, headers: HeaderTypes, cookies: CookieTypes, auth: AuthTypes | UseClientDefault, follow_redirects:
   bool | UseClientDefault, timeout: TimeoutTypes | UseClientDefault, extensions: RequestExtensions
 
@@ -694,11 +699,16 @@ Message flags an app can set when sending a message (subset).
 
 - attributes: SUPPRESS_EMBEDS, EPHEMERAL, SUPPRESS_NOTIFICATIONS, IS_COMPONENTS_V2
 
+### `class MessageReferencePayload(TypedDict)`
+The message a sent message answers (https://docs.discord.com/developers/resources/message#message-reference-structure).
+
+- fields: message_id: str, fail_if_not_exists: bool
+
 ### `class MessageData(TypedDict, total=False)`
 The body of a response to an interaction (object -> API).
 
 - fields: content: str | None, embeds: list[Embed], components: list[MessageComponent], flags: MessageFlags,
-  attachments: list[dict[str, object]], choices: list[dict[str, object]]
+  message_reference: MessageReferencePayload, attachments: list[dict[str, object]], choices: list[dict[str, object]]
 
 ### `class ModalData(TypedDict)`
 The body of a MODAL response to an interaction (object -> API).

@@ -28,9 +28,11 @@ from wd_discord import (
 from wd_discord.entities import CommandInteraction, ComponentInteraction, Entitlement, PartialGuildCommand
 from wd_discord.gateway import EventName, parse_dispatch
 from wd_discord.interactions import ApplicationCommandParams
+from wd_discord.limits import MAX_CHANNEL_NAME_LENGTH
 from wd_discord.partial_emoji import PartialEmoji
 from wd_discord.resources.application import Application as ApplicationModel
 from wd_discord.resources.channel import Channel as ChannelModel
+from wd_discord.resources.channel import ThreadArchiveMinutes
 from wd_discord.resources.entitlement import Entitlement as EntitlementModel
 from wd_discord.resources.guild import DefaultMessageNotificationLevel, ExplicitContentFilterLevel, SystemChannelFlags
 from wd_discord.resources.guild import Guild as GuildModel
@@ -44,6 +46,7 @@ from wd_discord.testing import (
     member_json,
     message_json,
     role_json,
+    thread_json,
     user_json,
     voice_state_json,
 )
@@ -306,6 +309,40 @@ async def test_partial_message_reactions_and_pins() -> None:
         ("PUT", "/channels/6/messages/pins/50"),
         ("DELETE", "/channels/6/messages/pins/50"),
     ]
+
+
+async def test_a_message_starts_a_thread_that_shares_its_id() -> None:
+    client = RecordingClient()
+    client.reply("POST", "/channels/6/messages/50/threads", thread_json(id="50", parent_id="6", name="Teams"))
+
+    thread = await client.channels.partial(6).message(50).start_thread("Teams", reason="Clash")
+
+    assert isinstance(thread, Channel)
+    assert thread.id == Snowflake(50)
+    [request] = client.sent
+    assert request.json == {"name": "Teams"}
+    assert request.headers == {"X-Audit-Log-Reason": "Clash"}
+
+
+async def test_a_thread_name_is_cut_to_discords_limit_and_its_archive_time_is_sent() -> None:
+    client = RecordingClient()
+
+    await client.channels.partial(6).message(50).start_thread("n" * 150, auto_archive=ThreadArchiveMinutes.WEEK)
+
+    [request] = client.sent
+    assert len(request.json["name"]) == MAX_CHANNEL_NAME_LENGTH
+    assert request.json["auto_archive_duration"] == 10080
+
+
+async def test_a_reply_names_the_message_it_answers() -> None:
+    client = RecordingClient()
+    client.reply("POST", "/channels/6/messages", message_json(content="hi"))
+
+    sent = await client.channels.partial(6).message(50).reply("hi")
+
+    assert isinstance(sent, Message)
+    [request] = client.sent
+    assert request.json == {"content": "hi", "message_reference": {"message_id": "50", "fail_if_not_exists": False}}
 
 
 def test_guild_emoji_relations() -> None:

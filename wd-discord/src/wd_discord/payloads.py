@@ -91,6 +91,13 @@ class ChannelPayload(TypedDict, total=False):
     permission_overwrites: list[OverwritePayload]
 
 
+class ThreadPayload(TypedDict, total=False):
+    """The settings of a thread to start."""
+
+    name: str
+    auto_archive_duration: int
+
+
 class RequestKwargs(TypedDict, total=False, closed=True):
     """The keyword arguments accepted by :meth:`Client.request` and its convenience methods."""
 
@@ -104,6 +111,7 @@ class RequestKwargs(TypedDict, total=False, closed=True):
         | MemberPayload
         | ScheduledEventPayload
         | OverwritePayload
+        | ThreadPayload
         | list[JsonPayload]
     )
     params: QueryParamTypes
