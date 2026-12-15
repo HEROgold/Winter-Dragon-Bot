@@ -127,6 +127,13 @@ kind = "card"
 private = true
 reply = "A card listing the season's Clashes the bot knows. A Clash that is over has a filled mark, the one on now a ringed mark, and each one to come an empty mark, with its days and when they start. An organiser gets a Skip button beside each Clash to come; skipping one deletes its post and events and keeps the bot from making them, and a Restore button brings them back."
 
+[clash.commands.setup]
+usage = "/clash setup"
+who = "Members who may manage the server, in a server."
+kind = "card"
+private = true
+reply = "A settings card with a section per setting and a button to change it: the schedule, registration and tracking toggles, the Clash channel, the organiser and ping roles, how members are placed, the confirmation deadline, timestamps, and the naming pattern and banner. Each change shows on the card at once."
+
 [clash.commands.trust]
 usage = "/clash trust hours:6"
 who = "The bot's owners."
@@ -135,13 +142,6 @@ reply = """
 A card, headed **Riot ID trust**:
 Typed Riot IDs link at once, with no profile icon, until Saturday 19 December 2026 20:00 (in 6 hours).
 With hours:0 the card says: Typed Riot IDs need a profile icon again."""
-
-[clash.commands.setup]
-usage = "/clash setup"
-who = "Members who may manage the server, in a server."
-kind = "card"
-private = true
-reply = "A settings card with a section per setting and a button to change it: the schedule, registration and tracking toggles, the Clash channel, the organiser and ping roles, how members are placed, the confirmation deadline, timestamps, and the naming pattern and banner. Each change shows on the card at once."
 
 [fuel]
 about = """
