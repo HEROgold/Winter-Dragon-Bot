@@ -86,6 +86,8 @@ def _team_lines(each: Listed, shown: DayListing) -> list[str]:
     """Return the team's name with how many confirmed, then each listed member."""
     lines = [f"**{each.team.name}** ({len(each.confirmed)} of {TEAM_SIZE} confirmed)"]
     lines.extend(_player_line(player, shown.riot_ids) for player in each.players)
+    if len(each.confirmed) > TEAM_SIZE:
+        lines.append(f"{len(each.confirmed)} joined for {TEAM_SIZE} spots. The five are chosen at the deadline.")
     if shown.drawn and each.open_spots:
         spots = "1 open spot" if each.open_spots == 1 else f"{each.open_spots} open spots"
         lines.append(f"{spots}. Find more players in the League client.")

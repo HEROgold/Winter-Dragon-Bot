@@ -1,9 +1,10 @@
 """The clash pool: members without a team join a Clash day alone, and the draw places them into teams.
 
 A pool member joins with the linked account they play on, which has to play in the day's region, so a member is only
-ever placed with members of their own region. At the deadline the draw fills the open spots of teams that captains
-entered, then makes new teams of five from whoever is left. Members still left are on the bench. The member who sat out
-the most Clash weeks in a row is placed first.
+ever placed with members of their own region. At the deadline a team with more than five confirmed members keeps five and
+leaves the rest to the draw. The draw fills the open spots of teams that captains entered, then makes new teams of five
+from whoever is left, and one shorter team from the last two to four. A member still left is on the bench. The member
+who sat out the most Clash weeks in a row is placed first.
 """
 
 from dataclasses import dataclass
@@ -15,7 +16,7 @@ from wd_db.extension.lifecycle import LifecycleModel, Ownership, Through
 lazy from wd_db.extension.lifecycle import alive, soft_delete, upsert
 lazy from wd_discord.snowflake import Snowflake
 
-lazy from winter_dragon.cogs.team.models import TeamOrigin
+lazy from winter_dragon.cogs.team.models import Team, TeamOrigin
 lazy from winter_dragon.cogs.team.service import create_temporary_teams
 lazy from winter_dragon.data_categories import DataCategory
 
@@ -29,6 +30,7 @@ from .registration import (
     deadline_of,
     listed_on,
     listing_of,
+    players_of,
 )
 from .schedule import ClashDay
 from .settings import PlacementRule, PlacementStrategy
@@ -36,7 +38,7 @@ from .settings import PlacementRule, PlacementStrategy
 
 if TYPE_CHECKING:
     from datetime import datetime
-    lazy from collections.abc import Mapping, Sequence
+    lazy from collections.abc import Iterable, Mapping, Sequence
 
     from .registration import Listed
     from .settings import GuildClashSettings
@@ -52,6 +54,8 @@ class ClashPoolMember(LifecycleModel, table=True):
     day_id: int = Field(foreign_key="clashday.id", index=True)
     user_id: int = Field(sa_type=BigInteger, index=True)
     account_id: int | None = Field(default=None, foreign_key="linkedaccount.id")
+    left_entry_id: int | None = Field(default=None, foreign_key="clashentry.id")
+    """The entry of the member's own team, when it had more than five members and they got no spot in it."""
 
 
 class ClashDraw(LifecycleModel, table=True):
@@ -91,10 +95,15 @@ def pool_member(session: Session, registration: ClashRegistration, day: ClashDay
     return next((each for each in pool_of(session, registration, day) if each.user_id == user_id), None)
 
 
+def draw_of(session: Session, registration: ClashRegistration, day: ClashDay) -> ClashDraw | None:
+    """Return the draw of ``day``, if it was done."""
+    query = alive(ClashDraw).where(ClashDraw.registration_id == registration.id, ClashDraw.day_id == day.id)
+    return session.exec(query).first()
+
+
 def is_drawn(session: Session, registration: ClashRegistration, day: ClashDay) -> bool:
     """Whether the pool of ``day`` was drawn already."""
-    query = alive(ClashDraw).where(ClashDraw.registration_id == registration.id, ClashDraw.day_id == day.id)
-    return session.exec(query).first() is not None
+    return draw_of(session, registration, day) is not None
 
 
 def is_in_team(session: Session, registration: ClashRegistration, day: ClashDay, user_id: int) -> bool:
@@ -143,27 +152,29 @@ def leave_pool(session: Session, member: ClashPoolMember) -> None:
 def bench_count(session: Session, user_id: int, before: datetime) -> int:
     """Return how many Clash weeks before ``before`` the member sat on the bench since they last played.
 
-    A week counts when the member was in the pool of a drawn day and got no place. Playing in any team resets the
-    count, so the newest weeks are read first and the count stops at the first one the member played.
+    A week counts when a drawn day had the member in its pool and gave them no place, or placed them in a drawn team short
+    of five that didn't play together; see :func:`sat_out_together`. Playing in any team resets the count, so the newest
+    weeks are read first and the count stops at the first one the member played.
     """
-    played = {
-        entry.day_id
-        for player in session.exec(
-            alive(ClashEntryPlayer).where(
-                ClashEntryPlayer.user_id == user_id,
-                ClashEntryPlayer.confirmation == Confirmation.CONFIRMED,
-            ),
+    played: set[int] = set()
+    benched: set[int] = set()
+    for player in session.exec(
+        alive(ClashEntryPlayer).where(
+            ClashEntryPlayer.user_id == user_id,
+            ClashEntryPlayer.confirmation == Confirmation.CONFIRMED,
+        ),
+    ):
+        # An entry is soft-deleted once Riot's bracket takes it over, but its players stay: they played.
+        entry = session.get(ClashEntry, player.entry_id)
+        if entry is not None:
+            (benched if sat_out_together(session, entry) else played).add(entry.day_id)
+    for pooled in session.exec(alive(ClashPoolMember).where(ClashPoolMember.user_id == user_id)):
+        drawn = alive(ClashDraw).where(
+            ClashDraw.registration_id == pooled.registration_id,
+            ClashDraw.day_id == pooled.day_id,
         )
-        if (entry := session.get(ClashEntry, player.entry_id)) is not None and entry.deleted_at is None
-    }
-    benched = {
-        pooled.day_id
-        for pooled in session.exec(alive(ClashPoolMember).where(ClashPoolMember.user_id == user_id))
-        if session.exec(
-            alive(ClashDraw).where(ClashDraw.registration_id == pooled.registration_id, ClashDraw.day_id == pooled.day_id),
-        ).first()
-        is not None
-    }
+        if session.exec(drawn).first() is not None:
+            benched.add(pooled.day_id)
     days = [day for day in session.exec(alive(ClashDay)) if day.id in played | benched and day.starts_at < before]
     count = 0
     for day in sorted(days, key=lambda each: each.starts_at, reverse=True):
@@ -173,9 +184,104 @@ def bench_count(session: Session, user_id: int, before: datetime) -> int:
     return count
 
 
+def sat_out_together(session: Session, entry: ClashEntry) -> bool:
+    """Whether the members of ``entry`` count as benched: a drawn team short of five that Riot never saw play together."""
+    if entry.played_together:
+        return False
+    team = session.get(Team, entry.team_id)
+    if team is None or team.origin is not TeamOrigin.CLASH_POOL:
+        return False
+    return sum(player.confirmation is Confirmation.CONFIRMED for player in players_of(session, entry)) < TEAM_SIZE
+
+
 def placed_user_ids(session: Session, registration: ClashRegistration, day: ClashDay) -> set[int]:
     """Return the members listed in a team of ``registration`` on ``day``."""
     return {player.user_id for listed in listed_on(session, registration, day) for player in listed.players}
+
+
+def _waited(session: Session, settings: GuildClashSettings, day: ClashDay, user_ids: Iterable[int]) -> dict[int, int]:
+    """Return how many Clash weeks each of ``user_ids`` sat out before ``day``; empty when the guild has the bench rule off."""
+    if not settings.rule_on(PlacementRule.BENCH_FIRST):
+        return {}
+    return {user_id: bench_count(session, user_id, day.starts_at) for user_id in user_ids}
+
+
+def by_priority(session: Session, each: Listed, day: ClashDay, settings: GuildClashSettings) -> list[ClashEntryPlayer]:
+    """Return the confirmed members of ``each`` in the order they get its five spots.
+
+    The captain is first. The others follow by the Clash weeks they sat out, with the bench rule on, and then by when they
+    confirmed.
+    """
+    waited = _waited(session, settings, day, [player.user_id for player in each.confirmed])
+    return sorted(
+        each.confirmed,
+        key=lambda player: (
+            player.user_id != each.team.captain_id,
+            -waited.get(player.user_id, 0),
+            player.answered_at is None,
+            player.answered_at or day.starts_at,
+            player.id or 0,
+        ),
+    )
+
+
+def choose_five(session: Session, registration: ClashRegistration, day: ClashDay, settings: GuildClashSettings) -> bool:
+    """Move the members without a spot of every team with more than five to the pool; return whether there were any."""
+    moved = False
+    for each in listed_on(session, registration, day):
+        for player in by_priority(session, each, day, settings)[TEAM_SIZE:]:
+            soft_delete(session, player)
+            upsert(
+                session,
+                ClashPoolMember(
+                    registration_id=registration.id or 0,
+                    day_id=day.id or 0,
+                    user_id=player.user_id,
+                    account_id=player.account_id,
+                    left_entry_id=each.entry.id,
+                ),
+            )
+            moved = True
+    session.flush()
+    return moved
+
+
+@dataclass(frozen=True)
+class Filled:
+    """A bench member who got a spot that opened in a team."""
+
+    listed: Listed
+    user_id: int
+
+
+def fill_open_spots(
+    session: Session,
+    registration: ClashRegistration,
+    day: ClashDay,
+    settings: GuildClashSettings,
+) -> list[Filled]:
+    """Give the open spots of ``day``'s teams to its bench, once it was drawn; return who got which.
+
+    A team's own member who got no spot in it comes first, then the member benched longest. Members placed in a team stay
+    there. With captains pick the captains fill their spots, so nobody is moved.
+    """
+    drawn = draw_of(session, registration, day)
+    if drawn is None or settings.placement is PlacementStrategy.CAPTAINS_PICK:
+        return []
+    confirmation = Confirmation.CONFIRMED if drawn.approved else Confirmation.PROPOSED
+    placed = placed_user_ids(session, registration, day)
+    bench = [member for member in pool_of(session, registration, day) if member.user_id not in placed]
+    waited = _waited(session, settings, day, [member.user_id for member in bench])
+    bench.sort(key=lambda member: -waited.get(member.user_id, 0))
+    filled: list[Filled] = []
+    for each in listed_on(session, registration, day):
+        for _ in range(min(each.open_spots, len(bench))):
+            chosen = next((member for member in bench if member.left_entry_id == each.entry.id), bench[0])
+            bench.remove(chosen)
+            _place(session, each.entry, Candidate(chosen.user_id, chosen.account_id), confirmation)
+            filled.append(Filled(each, chosen.user_id))
+    session.flush()
+    return filled
 
 
 def draw(
@@ -191,8 +297,8 @@ def draw(
     With ``propose`` the members are only proposed, and an organiser has to approve them.
 
     Pool members fill the open spots of the teams captains entered, highest bench count first. Those left form new teams
-    of five. Without the keep-teams rule, a team short of five is dissolved and its confirmed members are drawn with
-    the pool. Whoever is left stays in the pool, on the bench.
+    of five, and the last two to four one shorter team. Without the keep-teams rule, a team short of five is dissolved and
+    its confirmed members are drawn with the pool. One member left alone stays in the pool, on the bench.
     """
     listed = listed_on(session, registration, day)
     taken = {player.user_id for each in listed for player in each.players}
@@ -216,9 +322,9 @@ def draw(
                 together.append(chosen.user_id)
                 _place(session, each.entry, chosen, placed)
     groups: list[list[Candidate]] = []
-    while len(queue) >= TEAM_SIZE:
+    while len(queue) > 1:
         group = [fit.pick(queue, [])]
-        while len(group) < TEAM_SIZE:
+        while queue and len(group) < TEAM_SIZE:
             group.append(fit.pick(queue, [member.user_id for member in group]))
         groups.append(group)
     teams = create_temporary_teams(
@@ -281,9 +387,7 @@ def _fit_for(
 ) -> _Fit:
     """Collect what the draw needs to prefer members, for the rules the guild has on."""
     users = {candidate.user_id for candidate in candidates} | {player.user_id for each in listed for player in each.players}
-    waited: dict[int, int] = {}
-    if settings.rule_on(PlacementRule.BENCH_FIRST):
-        waited = {candidate.user_id: bench_count(session, candidate.user_id, day.starts_at) for candidate in candidates}
+    waited = _waited(session, settings, day, [candidate.user_id for candidate in candidates])
     pairs = pair_totals(session, users) if settings.rule_on(PlacementRule.PAIR_RESULTS) else {}
     ranks = ranks_of(session, users) if settings.rule_on(PlacementRule.OFFICIAL_RANK) else {}
     return _Fit(waited, pairs, ranks)
@@ -331,20 +435,21 @@ def draw_due(
     settings: GuildClashSettings,
     now: datetime,
 ) -> bool:
-    """Draw every day of ``registration`` that is due and isn't drawn yet; return whether any was.
+    """Choose each team's five and draw every day of ``registration`` that is due; return whether anything changed.
 
     The automatic strategy places at the deadline and the approval strategy proposes then. With captains pick the
     captains place, so the day is only marked drawn once it starts, which makes whoever is left count as benched.
     """
     drawn = False
     for day in days:
-        if day.cancelled or is_drawn(session, registration, day):
+        if day.cancelled or now < deadline_of(day, settings) or is_drawn(session, registration, day):
             continue
+        drawn = choose_five(session, registration, day, settings) or drawn
         if settings.placement is PlacementStrategy.CAPTAINS_PICK:
             if now >= day.starts_at:
                 upsert(session, ClashDraw(registration_id=registration.id or 0, day_id=day.id or 0))
                 drawn = True
-        elif now >= deadline_of(day, settings):
+        else:
             draw(session, registration, day, settings, propose=settings.placement is PlacementStrategy.APPROVAL)
             drawn = True
     return drawn

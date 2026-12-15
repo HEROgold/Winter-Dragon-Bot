@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 lazy from typing import TYPE_CHECKING, ClassVar
 
-from sqlmodel import Field, Session, col
+from sqlmodel import Field, Session, col, select
 from wd_db.extension.lifecycle import LifecycleModel, Ownership, Through
 lazy from wd_db.extension.lifecycle import alive, soft_delete, upsert
 
@@ -29,7 +29,8 @@ lazy from winter_dragon.cogs.tournament.models import (
 lazy from winter_dragon.cogs.tournament.service import EXTERNAL_BRACKETS
 lazy from winter_dragon.data_categories import DataCategory
 
-from .registration import TEAM_SIZE, ClashRegistration, Confirmation, listed_on
+from .registration import TEAM_SIZE, ClashEntry, ClashRegistration, Confirmation, listed_on
+from .registration import players_of as entry_players
 
 
 if TYPE_CHECKING:
@@ -334,10 +335,41 @@ def sync_brackets(  # noqa: PLR0913 - the registration and day, what was seen, w
 
     ``accounts`` are the guild's linked accounts by PUUID, who are the players of the guild's teams.
     """
-    changed = False
+    changed = mark_played_together(session, registration, day, found, accounts)
     for group in found:
         bracket = _bracket_for(session, registration, clash, day, group, organiser_id)
         changed |= _sync_one(session, registration, day, bracket, group, accounts)
+    return changed
+
+
+def mark_played_together(
+    session: Session,
+    registration: ClashRegistration,
+    day: ClashDay,
+    found: Sequence[BracketGames],
+    accounts: Mapping[str, LinkedAccount],
+) -> bool:
+    """Mark the drawn teams of ``day`` whose every member is on one side of a game in ``found``; return whether any was new.
+
+    An entry that moved into a bracket is looked at too: its members may only meet in a later game.
+    """
+    sides = [
+        {accounts[puuid].user_id for puuid in team.played if puuid in accounts}
+        for group in found
+        for game in group.games
+        for team in (game.first, game.second)
+    ]
+    changed = False
+    query = select(ClashEntry).where(ClashEntry.registration_id == registration.id, ClashEntry.day_id == day.id)
+    for entry in session.exec(query):
+        team = session.get(Team, entry.team_id)
+        if entry.played_together or team is None or team.origin is not TeamOrigin.CLASH_POOL:
+            continue
+        users = {each.user_id for each in entry_players(session, entry) if each.confirmation is Confirmation.CONFIRMED}
+        if users and any(users <= side for side in sides):
+            entry.played_together = True
+            session.add(entry)
+            changed = True
     return changed
 
 

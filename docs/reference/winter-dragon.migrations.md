@@ -285,3 +285,10 @@ feat(riot): tell members in Discord which Riot account they linked.
 - module names: revision: str, down_revision: str | None, branch_labels: str | None, depends_on: str | None
 - `upgrade() -> None` — Apply this revision.
 - `downgrade() -> None` — Undo this revision.
+
+## `winter_dragon.migrations.versions.2026_12_16_929779b3f33a_feat_clash_short_drawn_teams_and_` — `src/winter_dragon/migrations/versions/2026_12_16_929779b3f33a_feat_clash_short_drawn_teams_and_.py`
+feat(clash): short drawn teams and members left over.
+
+- module names: revision: str, down_revision: str | None, branch_labels: str | None, depends_on: str | None
+- `upgrade() -> None` — Add whether a drawn team played together, and which entry a member was left over from.
+- `downgrade() -> None` — Drop both.
