@@ -261,12 +261,34 @@ Cog for League of Legends Clash.
 - `@Cog.command async link(interaction: CommandInteraction) -> None` — Reply with a card whose button opens the dashboard's Riot accounts page.
 - `@Cog.command async setup(interaction: GuildCommandInteraction) -> None` — Show the guild's Clash settings, each with a button to change it.
 - `@Cog.command async schedule(interaction: GuildCommandInteraction) -> None` — Show the season's Clashes, each done, on now or to come; an organiser can skip one that is to come.
+- `@cached_property link_commands -> dict[int, LinkCommand]` — Each member's latest /clash link, by user ID, to follow up on with the accounts they link.
+- `@cached_property link_listener -> Listener` — Wakes the cog when the dashboard links an account.
+- `@Cog.periodic async tell_links() -> float` — Tell members about their new links, then wait for the next one or :attr:`NoticeSettings.sweep_seconds`.
+- `async unload() -> None` — Close the listener's connection, then unload as any cog does.
+- `async send_link_notices(now: datetime) -> int` — Tell each member about the accounts they linked; return how many notices were settled.
 - `riot() -> RiotApi` — Return the client the cog asks Riot with; tests replace it with a fake.
 - `@Cog.component async skip_button(interaction: ComponentInteraction, day_id: str) -> None` — Skip the Clash the button names, or take its skip back; only organisers may, and only before it begins.
 - `@Cog.component async change_button(interaction: ComponentInteraction, setting: str) -> None` — Flip a toggle, or open the menu or form that changes the setting the clicked button names.
 - `@Cog.component async pick_menu(interaction: ComponentInteraction, setting: str) -> None` — Store the channel, role or strategy chosen from a picker, and show the panel again.
 - `@Cog.component async back_button(interaction: ComponentInteraction) -> None` — Show the panel again, leaving the picker.
 - `@Cog.modal async form_submit(interaction: ModalSubmitInteraction, setting: str) -> None` — Store the deadline, or the naming pattern and banner, a form was submitted with, and show the panel again.
+
+## `winter_dragon.cogs.clash.link_notices` — `src/winter_dragon/cogs/clash/link_notices.py`
+Telling members about the Riot accounts they linked, as a follow-up to their /clash link.
+
+- module names: FOLLOW_UP_MINUTES
+- `linked_card(notice: LinkNotice) -> Container` — Return the card telling the member which account they linked, where it plays and how they proved it.
+
+### `class NoticeSettings`
+Settings for telling members about their links, in their ``cogs.ini`` section.
+
+- attributes: sweep_seconds
+
+### `@dataclass class LinkCommand`
+A member's /clash link, which the bot can follow up on for a while.
+
+- fields: interaction: CommandInteraction, at: datetime
+- `answerable(now: datetime) -> bool` — Whether Discord still takes a follow-up to it at ``now``.
 
 ## `winter_dragon.cogs.clash.pairs` — `src/winter_dragon/cogs/clash/pairs.py`
 Pair results: how often two linked members won games they played in one team, kept per queue and nothing else.
@@ -1085,12 +1107,13 @@ Deletes expired icon challenges for good, every :attr:`LinkingSettings.challenge
 ## `winter_dragon.cogs.riot.linking` — `src/winter_dragon/cogs/riot/linking.py`
 Linking a Riot account to a member, once they proved they own it.
 
-- module names: RIOT_CONNECTION, LINKING_PAGE, STARTER_ICON_NAMES
+- module names: RIOT_CONNECTION, LINKING_PAGE, STARTER_ICON_NAMES, LINKED_CHANNEL
 - `icon_name(icon_id: int) -> str` — Return the name the League client shows for the profile icon ``icon_id``, or ``icon <id>`` past the starter icons.
 - `async connected_accounts(riot: RiotApi, connections: Iterable[UserConnection]) -> list[ConnectedAccount]` — Return the League accounts behind the verified Riot connections among ``connections``, each once.
 - `linked_accounts(session: Session, user_id: int) -> Generator[LinkedAccount]` — Yield the member ``user_id``'s linked accounts, by Riot ID.
 - `is_linked(session: Session, user_id: int, puuid: Puuid) -> bool` — Whether the member ``user_id`` linked the account ``puuid``.
 - `link(session: Session, user_id: int, account: ConnectedAccount, proven_by: ProvenBy) -> LinkedAccount` — Link ``account`` to the member ``user_id``, proven by ``proven_by``; linking it again refreshes its Riot ID.
+- `pending_notices(session: Session) -> Generator[LinkNotice]` — Yield the links the bot hasn't told their members about yet, oldest first.
 - `unlink(session: Session, user_id: int, linked_id: int | None) -> bool` — Unlink the member ``user_id``'s linked account ``linked_id``; whether there was one. The caller commits.
 - `open_challenges(session: Session, user_id: int, now: datetime) -> Generator[IconChallenge]` — Yield the member ``user_id``'s icon challenges that haven't expired at ``now``, soonest to expire first.
 - `purge_expired_challenges(session: Session, now: datetime) -> int` — Delete every icon challenge expired at ``now``, for good; return how many. The caller commits.
@@ -1125,6 +1148,11 @@ A Riot account a member proved is theirs; Clash and Ranked tracking follow it. `
 An open icon challenge: the member links the account once it wears ``icon_id``, before ``expires_at``.
 
 - fields: icon_id: int, expires_at: datetime
+
+### `class LinkNotice(RiotAccountRow, table=True)`
+A link the bot still has to tell its member about; written with the link, soft-deleted once told.
+
+- fields: proven_by: ProvenBy
 
 ### `@dataclass class ConnectedAccount`
 A Riot account read from Riot, ready to link: who it is now, and where it plays.

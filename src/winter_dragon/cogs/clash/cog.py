@@ -1,17 +1,20 @@
 """The /clash command group: linking Riot accounts, and the settings panel a guild's Clash is run from."""
 
-lazy from typing import TYPE_CHECKING
+lazy from functools import cached_property
+lazy from typing import TYPE_CHECKING, override
 
 lazy from sqlmodel import Session
 lazy from wd_bot.checks import member_has
 lazy from wd_bot.cogs import Cog, GroupCog
+lazy from wd_db.extension.lifecycle import soft_delete
 
 # Command resolves handler annotations from module globals at runtime, so the interactions must be available here.
-lazy from wd_discord import (  # noqa: TC002 - wd_bot reads the handler's interaction type at runtime
+lazy from wd_discord import (
     CommandInteraction,
     ComponentInteraction,
     GuildCommandInteraction,
     ModalSubmitInteraction,
+    is_network_error,
 )
 lazy from wd_discord.components import ActionRow, Button, ButtonStyle, Label, Modal, TextInput, TextInputStyle
 lazy from wd_discord.interactions import InteractionContextType
@@ -20,13 +23,15 @@ lazy from wd_errors import Refused
 lazy from wd_types.clock import utc_now
 
 lazy from winter_dragon.cogs.riot.client import RiotClient
-lazy from winter_dragon.cogs.riot.linking import LINKING_PAGE
+lazy from winter_dragon.cogs.riot.linking import LINKED_CHANNEL, LINKING_PAGE, LinkNotice, pending_notices
 lazy from winter_dragon.cogs.riot.settings import NeedsRiot
 lazy from winter_dragon.config import Settings
+lazy from winter_dragon.notify import Listener
 lazy from winter_dragon.ui import Tone, block, card
 
 lazy from .announce import Announcer
 lazy from .cards import ScheduleEntry, Setting, SetupControls, picker, schedule_card, setup_panel
+lazy from .link_notices import LinkCommand, NoticeSettings, linked_card
 lazy from .schedule import (
     ClashState,
     clash_of,
@@ -54,6 +59,7 @@ lazy from .settings import (
 
 if TYPE_CHECKING:
     lazy from collections.abc import Mapping
+    lazy from datetime import datetime
 
     lazy from wd_discord import AnyInteraction
     lazy from wd_discord.components import Container
@@ -140,6 +146,8 @@ class Clash(NeedsRiot, GroupCog, name="clash", description="League of Legends Cl
         text = LINK_MESSAGE.format(your_data=f"{dashboard}{YOUR_DATA_PAGE}")
         shown = card(Tone.ACT, block("## Link your Riot account", text), ActionRow(components=[button]))
         await interaction.respond(components=[shown], ephemeral=True)
+        if interaction.user is not None:
+            self.link_commands[int(interaction.user.id)] = LinkCommand(interaction, utc_now())
 
     @Cog.command(
         name="setup",
@@ -163,6 +171,59 @@ class Clash(NeedsRiot, GroupCog, name="clash", description="League of Legends Cl
         await interaction.defer(ephemeral=True)
         shown = await self._schedule(interaction, interaction.guild_id)
         await interaction.followup(components=[shown], ephemeral=True)
+
+    @cached_property
+    def link_commands(self) -> dict[int, LinkCommand]:
+        """Each member's latest /clash link, by user ID, to follow up on with the accounts they link."""
+        return {}
+
+    @cached_property
+    def link_listener(self) -> Listener:
+        """Wakes the cog when the dashboard links an account."""
+        return Listener(self.engine, LINKED_CHANNEL)
+
+    @Cog.periodic(seconds=lambda: NoticeSettings.sweep_seconds)
+    async def tell_links(self) -> float:
+        """Tell members about their new links, then wait for the next one or :attr:`NoticeSettings.sweep_seconds`."""
+        await self.send_link_notices(utc_now())
+        await self.link_listener.wait(NoticeSettings.sweep_seconds)
+        return 0
+
+    @override
+    async def unload(self) -> None:
+        """Close the listener's connection, then unload as any cog does."""
+        await self.link_listener.aclose()
+        await super().unload()
+
+    async def send_link_notices(self, now: datetime) -> int:
+        """Tell each member about the accounts they linked; return how many notices were settled.
+
+        A notice is settled once tried, so one nobody can be told about isn't retried every sweep.
+        """
+        with Session(self.bind) as session:
+            pending = list(pending_notices(session))
+            session.expunge_all()
+        for notice in pending:
+            await self._tell(notice, now)
+            with Session(self.bind) as session:
+                stored = session.get(LinkNotice, notice.id)
+                if stored is not None:
+                    soft_delete(session, stored)
+                    session.commit()
+        return len(pending)
+
+    async def _tell(self, notice: LinkNotice, now: datetime) -> None:
+        """Follow up on the member's /clash link with ``notice`` while Discord allows it; never DM.
+
+        Without a /clash link to answer, the dashboard's confirmation is the member's only notice.
+        """
+        command = self.link_commands.get(notice.user_id)
+        if command is None or not command.answerable(now):
+            self.logger.info(t"No /clash link of {notice.user_id} to answer; their link shows on the dashboard only")
+            return
+        sent = await command.interaction.followup(components=[linked_card(notice)], ephemeral=True)
+        if is_network_error(sent):
+            self.logger.warning(t"Could not tell {notice.user_id} they linked a Riot account: {sent}")
 
     def riot(self) -> RiotApi:
         """Return the client the cog asks Riot with; tests replace it with a fake."""

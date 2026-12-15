@@ -22,13 +22,14 @@ from sqlalchemy import BigInteger
 from sqlmodel import Field, Session, col, delete, func
 from wd_db.extension.columns import AwareDateTime
 from wd_db.extension.lifecycle import LifecycleModel, Ownership
-lazy from wd_db.extension.lifecycle import alive_by_id, owned_by, soft_delete, upsert
+lazy from wd_db.extension.lifecycle import alive, alive_by_id, owned_by, soft_delete, upsert
 lazy from wd_errors import Refused
 
 lazy from winter_dragon.cogs.riot.client import RiotUnavailable
 lazy from winter_dragon.cogs.riot.routing import Platform, Puuid, RiotId, is_puuid
 lazy from winter_dragon.config import CogConfig
 lazy from winter_dragon.data_categories import DataCategory
+lazy from winter_dragon.notify import notify
 
 
 if TYPE_CHECKING:
@@ -149,7 +150,21 @@ class IconChallenge(RiotAccountRow, table=True):
     expires_at: datetime = Field(sa_type=AwareDateTime, index=True)
 
 
-DataCategory("Riot accounts", (LinkedAccount, IconChallenge))
+class LinkNotice(RiotAccountRow, table=True):
+    """A link the bot still has to tell its member about; written with the link, soft-deleted once told.
+
+    The dashboard links accounts in another process than the bot's, so this row carries the news across: the bot
+    reads the alive ones, as :func:`pending_notices` yields them, and :data:`LINKED_CHANNEL` wakes it on Postgres.
+    """
+
+    proven_by: ProvenBy
+
+
+LINKED_CHANNEL = "riot_linked"
+"""The Postgres ``NOTIFY`` channel a link is announced on, so the bot tells the member at once."""
+
+
+DataCategory("Riot accounts", (LinkedAccount, IconChallenge, LinkNotice))
 
 
 @dataclass(frozen=True)
@@ -217,17 +232,34 @@ def is_linked(session: Session, user_id: int, puuid: Puuid) -> bool:
 def link(session: Session, user_id: int, account: ConnectedAccount, proven_by: ProvenBy) -> LinkedAccount:
     """Link ``account`` to the member ``user_id``, proven by ``proven_by``; linking it again refreshes its Riot ID.
 
-    The caller commits.
+    It also leaves a :class:`LinkNotice`, so the bot tells the member, and wakes the bot on :data:`LINKED_CHANNEL`. The
+    caller commits; Postgres only delivers the wake-up once it does.
     """
-    row = LinkedAccount(
+    riot_id = account.riot_id
+    notice = LinkNotice(
         user_id=user_id,
         puuid=account.puuid,
-        game_name=account.riot_id.game_name,
-        tag_line=account.riot_id.tag_line,
+        game_name=riot_id.game_name,
+        tag_line=riot_id.tag_line,
         platform=account.platform,
         proven_by=proven_by,
     )
-    return upsert(session, row)
+    upsert(session, notice)
+    notify(session, LINKED_CHANNEL)
+    linked = LinkedAccount(
+        user_id=user_id,
+        puuid=account.puuid,
+        game_name=riot_id.game_name,
+        tag_line=riot_id.tag_line,
+        platform=account.platform,
+        proven_by=proven_by,
+    )
+    return upsert(session, linked)
+
+
+def pending_notices(session: Session) -> Generator[LinkNotice]:
+    """Yield the links the bot hasn't told their members about yet, oldest first."""
+    yield from session.exec(alive(LinkNotice).order_by(col(LinkNotice.created_at)))
 
 
 def unlink(session: Session, user_id: int, linked_id: int | None) -> bool:

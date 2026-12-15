@@ -6,20 +6,24 @@ from typing import TYPE_CHECKING
 import pytest
 from sqlmodel import Session
 from wd_bot.testing import detached_cog
+from wd_discord.errors import ApiResponseError, JsonErrorCode
 from wd_discord.permissions import Permissions
 from wd_discord.snowflake import Snowflake
+from wd_discord.testing import message_json
 
+import winter_dragon.cogs.clash.cog as clash_cog
 from winter_dragon.cogs.clash.cards import Setting
 from winter_dragon.cogs.clash.cog import Clash
 from winter_dragon.cogs.clash.pairs_cog import ClashPlayerData
 from winter_dragon.cogs.clash.registration_cog import ClashRegistrations
-from winter_dragon.cogs.clash.schedule_cog import ClashSchedule
-from winter_dragon.cogs.clash.tracking_cog import ClashTracking
-from winter_dragon.cogs.riot.settings import RiotSettings
 from winter_dragon.cogs.clash.schedule import store_days
+from winter_dragon.cogs.clash.schedule_cog import ClashSchedule
 from winter_dragon.cogs.clash.settings import GuildClashSettings, PlacementRule, PlacementStrategy, settings_of
+from winter_dragon.cogs.clash.tracking_cog import ClashTracking
 from winter_dragon.cogs.riot.api import ClashPhase, ClashTournament
-from winter_dragon.cogs.riot.routing import Platform
+from winter_dragon.cogs.riot.linking import ConnectedAccount, ProvenBy, link, pending_notices
+from winter_dragon.cogs.riot.routing import Platform, RiotId
+from winter_dragon.cogs.riot.settings import RiotSettings
 from winter_dragon.config import Settings
 
 
@@ -70,6 +74,91 @@ async def test_link_refuses_without_a_dashboard(
     [response] = discord_client.interaction_responses()
     assert "The bot's owner hasn't set the dashboard's address" in str(response["data"])
     assert "components" not in response["data"]
+
+
+LINKED = RiotId("Frost", "EUW")
+NOTICE_NOW = datetime(2026, 12, 14, 21, 0, tzinfo=UTC)
+
+
+def _member_links(engine: Engine, user_id: int) -> None:
+    """Link an account to ``user_id`` as the dashboard does, which leaves a notice for the bot."""
+    with Session(engine) as session:
+        link(session, user_id, ConnectedAccount("p" * 78, LINKED, Platform.EUW1), ProvenBy.ICON_CHALLENGE)
+        session.commit()
+
+
+def _pending(engine: Engine) -> list[object]:
+    with Session(engine) as session:
+        return list(pending_notices(session))
+
+
+def _texts(components: list[dict[str, object]]) -> str:
+    return "\n".join(c["content"] for c in _nested(components) if c["type"] == 10)
+
+
+async def test_a_link_is_told_as_a_follow_up_to_the_members_clash_link(
+    engine: Engine,
+    make_interaction: InteractionFactory,
+    discord_client: RecordingClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(Settings, "dashboard_url", "https://dragon.example/")
+    monkeypatch.setattr(clash_cog, "utc_now", lambda: NOTICE_NOW)
+    cog = _cog(engine, discord_client)
+    command = make_interaction("link")
+    await Clash.link.invoke(cog, command, [])
+    discord_client.reply("POST", "/webhooks/2/tok", message_json())
+    _member_links(engine, int(command.user.id))
+
+    assert await cog.send_link_notices(NOTICE_NOW + timedelta(minutes=6)) == 1
+
+    [followup] = discord_client.requests_to("POST", "/webhooks/2/tok")
+    assert followup.json["flags"] & 64, "only the member sees it"
+    assert "You linked **Frost#EUW**" in _texts(followup.json["components"])
+    assert _pending(engine) == []
+    assert await cog.send_link_notices(NOTICE_NOW + timedelta(minutes=7)) == 0
+
+
+@pytest.mark.parametrize("clash_link_minutes_ago", [None, 15])
+async def test_a_link_without_a_recent_clash_link_is_never_dmed(
+    clash_link_minutes_ago: int | None,
+    engine: Engine,
+    make_interaction: InteractionFactory,
+    discord_client: RecordingClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(Settings, "dashboard_url", "https://dragon.example/")
+    monkeypatch.setattr(clash_cog, "utc_now", lambda: NOTICE_NOW)
+    cog = _cog(engine, discord_client)
+    if clash_link_minutes_ago is not None:
+        await Clash.link.invoke(cog, make_interaction("link"), [])
+    _member_links(engine, 3)
+    sent_before = len(discord_client.sent)
+
+    assert await cog.send_link_notices(NOTICE_NOW + timedelta(minutes=clash_link_minutes_ago or 0)) == 1
+
+    assert discord_client.sent[sent_before:] == [], "no follow-up past the token, and no DM"
+    assert _pending(engine) == [], "settled, so it isn't tried again every sweep"
+
+
+async def test_a_follow_up_discord_refuses_is_not_retried_forever(
+    engine: Engine,
+    make_interaction: InteractionFactory,
+    discord_client: RecordingClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(Settings, "dashboard_url", "https://dragon.example/")
+    monkeypatch.setattr(clash_cog, "utc_now", lambda: NOTICE_NOW)
+    cog = _cog(engine, discord_client)
+    command = make_interaction("link")
+    await Clash.link.invoke(cog, command, [])
+    gone = ApiResponseError(code=JsonErrorCode.GENERAL_ERROR, message="Unknown Webhook", status=404)
+    discord_client.fail("POST", "/webhooks/2/tok", gone)
+    _member_links(engine, int(command.user.id))
+
+    assert await cog.send_link_notices(NOTICE_NOW) == 1
+    assert await cog.send_link_notices(NOTICE_NOW) == 0
+    assert discord_client.requests_to("POST", "/users/@me/channels") == []
 
 
 CLASH_COGS = [Clash, ClashSchedule, ClashRegistrations, ClashTracking, ClashPlayerData]
@@ -334,7 +423,7 @@ async def test_the_deadline_form_stores_hours_and_an_empty_one_goes_back_to_lock
     assert "6 hours before lock-in opens" in _panel_text(discord_client)
 
     await Clash.form_submit.invoke(
-        cog, make_modal_submit("clash-form:deadline", {"hours": ""}, guild_id=GUILD_ID, permissions=MANAGER), ["deadline"]
+        cog, make_modal_submit("clash-form:deadline", {"hours": ""}, guild_id=GUILD_ID, permissions=MANAGER), ["deadline"],
     )
     assert _stored(engine).deadline_hours_before is None
     assert "When lock-in opens" in _panel_text(discord_client)
@@ -371,7 +460,7 @@ async def test_the_format_form_stores_the_pattern_and_banner(
 
     values = {"pattern": "{clash}, day {n}", "banner": "https://example.com/clash.png"}
     await Clash.form_submit.invoke(
-        cog, make_modal_submit("clash-form:format", values, guild_id=GUILD_ID, permissions=MANAGER), ["format"]
+        cog, make_modal_submit("clash-form:format", values, guild_id=GUILD_ID, permissions=MANAGER), ["format"],
     )
 
     stored = _stored(engine)
@@ -381,7 +470,7 @@ async def test_the_format_form_stores_the_pattern_and_banner(
     await Clash.form_submit.invoke(
         cog,
         make_modal_submit(
-            "clash-form:format", {"pattern": "{clash} Day {n}", "banner": ""}, guild_id=GUILD_ID, permissions=MANAGER
+            "clash-form:format", {"pattern": "{clash} Day {n}", "banner": ""}, guild_id=GUILD_ID, permissions=MANAGER,
         ),
         ["format"],
     )
@@ -422,7 +511,7 @@ async def test_a_member_who_may_not_manage_the_server_changes_nothing(
     cog = _cog(engine, discord_client)
     click = make_component_interaction("clash-set:schedule", guild_id=GUILD_ID, permissions=Permissions.SEND_MESSAGES)
     pick = make_component_interaction(
-        "clash-pick:channel", guild_id=GUILD_ID, permissions=Permissions.SEND_MESSAGES, values=["5"]
+        "clash-pick:channel", guild_id=GUILD_ID, permissions=Permissions.SEND_MESSAGES, values=["5"],
     )
     form = make_modal_submit("clash-form:deadline", {"hours": "3"}, guild_id=GUILD_ID, permissions=Permissions.SEND_MESSAGES)
 
@@ -457,7 +546,7 @@ async def test_the_panel_shows_the_next_clash_the_bot_found(
     phase = ClashPhase(id=1, registration_time=opens - timedelta(hours=1), start_time=opens)
     with Session(engine) as session:
         store_days(
-            session, Platform.EUW1, [ClashTournament(id=7, name_key="worlds", name_key_secondary="day_2", schedule=[phase])]
+            session, Platform.EUW1, [ClashTournament(id=7, name_key="worlds", name_key_secondary="day_2", schedule=[phase])],
         )
         session.commit()
     interaction = make_interaction("setup", guild_id=GUILD_ID, permissions=MANAGER)
