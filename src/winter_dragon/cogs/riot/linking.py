@@ -116,11 +116,19 @@ class ProvenBy(StrEnum):
 
     DISCORD_CONNECTION = "discord_connection"
     ICON_CHALLENGE = "icon_challenge"
+    TRUSTED = "trusted"
+    """Not proven: linked by its Riot ID alone while a bot owner trusted typed Riot IDs; see :class:`RiotTrust`."""
 
     @property
     def label(self) -> str:
         """The proof in words, as the dashboard shows it."""
-        return "Discord connection" if self is ProvenBy.DISCORD_CONNECTION else "Profile icon"
+        match self:
+            case ProvenBy.DISCORD_CONNECTION:
+                return "Discord connection"
+            case ProvenBy.ICON_CHALLENGE:
+                return "Profile icon"
+            case ProvenBy.TRUSTED:
+                return "Trusted Riot ID"
 
 
 class RiotAccountRow(LifecycleModel):
@@ -172,6 +180,18 @@ class LinkNotice(RiotAccountRow, table=True):
     """
 
     proven_by: ProvenBy
+
+
+class RiotTrust(LifecycleModel, table=True):
+    """A while in which a typed Riot ID links its account at once, with no icon challenge.
+
+    A bot owner opens one with /clash trust, for instance just before Clash, so a wave of members links without waiting
+    on Riot. Links made then are :attr:`ProvenBy.TRUSTED`, so they can be found and revoked later.
+    """
+
+    ends_at: datetime = Field(sa_type=AwareDateTime)
+    started_by: int = Field(sa_type=BigInteger)
+    """The bot owner who opened it."""
 
 
 LINKED_CHANNEL = "riot_linked"
@@ -296,6 +316,41 @@ def open_challenges(session: Session, user_id: int, now: datetime) -> Generator[
     yield from session.exec(query.order_by(col(IconChallenge.expires_at)))
 
 
+def trust_until(session: Session, ends_at: datetime, owner_id: int) -> None:
+    """Trust typed Riot IDs until ``ends_at``, replacing any trust open now; ``owner_id`` opened it. The caller commits."""
+    end_trust(session)
+    session.add(RiotTrust(ends_at=ends_at, started_by=owner_id))
+
+
+def end_trust(session: Session) -> None:
+    """Stop trusting typed Riot IDs now. The caller commits."""
+    for trust in session.exec(alive(RiotTrust)):
+        soft_delete(session, trust)
+
+
+def trusted_until(session: Session, now: datetime) -> datetime | None:
+    """Return until when typed Riot IDs link at once, as of ``now``; ``None`` while they need an icon challenge."""
+    ends = [trust.ends_at for trust in session.exec(alive(RiotTrust)) if trust.ends_at > now]
+    return max(ends, default=None)
+
+
+async def link_trusted(session: Session, riot: RiotApi, user_id: int, riot_id: RiotId, *, now: datetime) -> LinkedAccount:
+    """Link the account going by ``riot_id`` to the member ``user_id`` with no challenge, while trust is on at ``now``.
+
+    The caller commits.
+
+    Raises:
+        Refused: trust is off, no account goes by ``riot_id``, it never played League, the member linked it already, or
+            Riot couldn't be asked.
+
+    """
+    if trusted_until(session, now) is None:
+        msg = "Typed Riot IDs aren't trusted right now. Prove the account with a profile icon."
+        raise Refused(msg)
+    connected = await _resolve(session, riot, user_id, riot_id)
+    return link(session, user_id, connected, ProvenBy.TRUSTED)
+
+
 FIRST_CHECKS = 5
 """How many checks the bot spreads over :attr:`LinkingSettings.check_span_seconds`."""
 
@@ -329,6 +384,28 @@ def purge_expired_challenges(session: Session, now: datetime) -> int:
     return result.rowcount
 
 
+async def _resolve(session: Session, riot: RiotApi, user_id: int, riot_id: RiotId) -> ConnectedAccount:
+    """Return the League account going by ``riot_id``, which the member ``user_id`` hasn't linked yet.
+
+    Raises:
+        Refused: no account goes by ``riot_id``, the member linked it already, it never played League, or Riot couldn't
+            be asked.
+
+    """
+    account = _available(await riot.account_by_riot_id(riot_id))
+    if account is None:
+        msg = f"No Riot account goes by {riot_id}. Check the name and tag."
+        raise Refused(msg)
+    if is_linked(session, user_id, account.puuid):
+        msg = f"You already linked {account.riot_id}."
+        raise Refused(msg)
+    connected = await _connected(riot, account)
+    if connected is None:
+        msg = f"{account.riot_id} hasn't played League of Legends yet."
+        raise Refused(msg)
+    return connected
+
+
 async def start_challenge(  # noqa: PLR0913 - the clock and dice are passed in so tests can fix them
     session: Session,
     riot: RiotApi,
@@ -347,22 +424,15 @@ async def start_challenge(  # noqa: PLR0913 - the clock and dice are passed in s
             couldn't be asked.
 
     """
-    account = _available(await riot.account_by_riot_id(riot_id))
-    if account is None:
-        msg = f"No Riot account goes by {riot_id}. Check the name and tag."
-        raise Refused(msg)
-    if is_linked(session, user_id, account.puuid):
-        msg = f"You already linked {account.riot_id}."
-        raise Refused(msg)
-    connected = await _connected(riot, account)
-    summoner = None if connected is None else _available(await riot.summoner(connected.platform, account.puuid))
-    if connected is None or summoner is None:
-        msg = f"{account.riot_id} hasn't played League of Legends yet."
+    connected = await _resolve(session, riot, user_id, riot_id)
+    summoner = _available(await riot.summoner(connected.platform, connected.puuid))
+    if summoner is None:
+        msg = f"{connected.riot_id} hasn't played League of Legends yet."
         raise Refused(msg)
     icons = [icon for icon in range(LinkingSettings.last_starter_icon + 1) if icon != summoner.profile_icon_id]
     challenge = IconChallenge(
         user_id=user_id,
-        puuid=account.puuid,
+        puuid=connected.puuid,
         game_name=connected.riot_id.game_name,
         tag_line=connected.riot_id.tag_line,
         platform=connected.platform,

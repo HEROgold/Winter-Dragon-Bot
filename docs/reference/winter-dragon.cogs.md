@@ -259,6 +259,7 @@ Cog for League of Legends Clash.
 
 - `@property controls -> SetupControls` — The handlers behind the setup panel's buttons and menus.
 - `@Cog.command async link(interaction: CommandInteraction) -> None` — Reply with a card whose button opens the dashboard's Riot accounts page.
+- `@Cog.command async trust(interaction: CommandInteraction, hours: int) -> None` — Let typed Riot IDs link at once for ``hours``, or end that now with 0; only the bot's owners may.
 - `@Cog.command async setup(interaction: GuildCommandInteraction) -> None` — Show the guild's Clash settings, each with a button to change it.
 - `@Cog.command async schedule(interaction: GuildCommandInteraction) -> None` — Show the season's Clashes, each done, on now or to come; an organiser can skip one that is to come.
 - `@cached_property link_commands -> dict[int, LinkCommand]` — Each member's latest /clash link, by user ID, to follow up on with the accounts they link.
@@ -1125,6 +1126,10 @@ Linking a Riot account to a member, once they proved they own it.
 - `pending_notices(session: Session) -> Generator[LinkNotice]` — Yield the links the bot hasn't told their members about yet, oldest first.
 - `unlink(session: Session, user_id: int, linked_id: int | None) -> bool` — Unlink the member ``user_id``'s linked account ``linked_id``; whether there was one. The caller commits.
 - `open_challenges(session: Session, user_id: int, now: datetime) -> Generator[IconChallenge]` — Yield the member ``user_id``'s icon challenges that haven't expired at ``now``, soonest to expire first.
+- `trust_until(session: Session, ends_at: datetime, owner_id: int) -> None` — Trust typed Riot IDs until ``ends_at``, replacing any trust open now; ``owner_id`` opened it. The caller commits.
+- `end_trust(session: Session) -> None` — Stop trusting typed Riot IDs now. The caller commits.
+- `trusted_until(session: Session, now: datetime) -> datetime | None` — Return until when typed Riot IDs link at once, as of ``now``; ``None`` while they need an icon challenge.
+- `async link_trusted(session: Session, riot: RiotApi, user_id: int, riot_id: RiotId, *, now: datetime) -> LinkedAccount` — Link the account going by ``riot_id`` to the member ``user_id`` with no challenge, while trust is on at ``now``.
 - `check_times(challenge: IconChallenge) -> Generator[datetime]` — Yield when the bot checks ``challenge``, earliest first, until it expires.
 - `due_challenges(session: Session, since: datetime, now: datetime) -> list[IconChallenge]` — Return the open challenges with a check due after ``since`` up to ``now``.
 - `purge_expired_challenges(session: Session, now: datetime) -> int` — Delete every icon challenge expired at ``now``, for good; return how many. The caller commits.
@@ -1140,7 +1145,7 @@ Settings for linking Riot accounts, in their ``cogs.ini`` section.
 ### `class ProvenBy(StrEnum)`
 How a member proved they own a linked account.
 
-- attributes: DISCORD_CONNECTION, ICON_CHALLENGE
+- attributes: DISCORD_CONNECTION, ICON_CHALLENGE, TRUSTED
 - `@property label -> str` — The proof in words, as the dashboard shows it.
 
 ### `class RiotAccountRow(LifecycleModel)`
@@ -1165,6 +1170,11 @@ An open icon challenge: the member links the account once it wears ``icon_id``, 
 A link the bot still has to tell its member about; written with the link, soft-deleted once told.
 
 - fields: proven_by: ProvenBy
+
+### `class RiotTrust(LifecycleModel, table=True)`
+A while in which a typed Riot ID links its account at once, with no icon challenge.
+
+- fields: ends_at: datetime, started_by: int
 
 ### `@dataclass class ConnectedAccount`
 A Riot account read from Riot, ready to link: who it is now, and where it plays.

@@ -7,9 +7,10 @@ import pytest
 from sqlmodel import Session
 from wd_bot.testing import detached_cog
 from wd_discord.errors import ApiResponseError, JsonErrorCode
+from wd_discord.gateway.events import InteractionDataOption
 from wd_discord.permissions import Permissions
 from wd_discord.snowflake import Snowflake
-from wd_discord.testing import message_json
+from wd_discord.testing import message_json, user_json
 
 import winter_dragon.cogs.clash.cog as clash_cog
 from winter_dragon.cogs.clash.cards import Setting
@@ -21,7 +22,7 @@ from winter_dragon.cogs.clash.schedule_cog import ClashSchedule
 from winter_dragon.cogs.clash.settings import GuildClashSettings, PlacementRule, PlacementStrategy, settings_of
 from winter_dragon.cogs.clash.tracking_cog import ClashTracking
 from winter_dragon.cogs.riot.api import ClashPhase, ClashTournament
-from winter_dragon.cogs.riot.linking import ConnectedAccount, ProvenBy, link, pending_notices
+from winter_dragon.cogs.riot.linking import ConnectedAccount, ProvenBy, link, pending_notices, trusted_until
 from winter_dragon.cogs.riot.routing import Platform, RiotId
 from winter_dragon.cogs.riot.settings import RiotSettings
 from winter_dragon.config import Settings
@@ -159,6 +160,62 @@ async def test_a_follow_up_discord_refuses_is_not_retried_forever(
     assert await cog.send_link_notices(NOTICE_NOW) == 1
     assert await cog.send_link_notices(NOTICE_NOW) == 0
     assert discord_client.requests_to("POST", "/users/@me/channels") == []
+
+
+APPLICATION = {
+    "id": "2",
+    "name": "bot",
+    "icon": None,
+    "description": "",
+    "bot_public": True,
+    "bot_require_code_grant": False,
+    "verify_key": "k",
+    "team": None,
+    "owner": user_json(username="asker"),
+}
+"""The bot's application, owned by the user ``make_interaction`` invokes as."""
+
+
+def _trust_option(hours: int) -> InteractionDataOption:
+    return InteractionDataOption(name="hours", type=4, value=hours)
+
+
+def _trusted_until(engine: Engine) -> datetime | None:
+    with Session(engine) as session:
+        return trusted_until(session, NOTICE_NOW)
+
+
+async def test_an_owner_trusts_typed_riot_ids_for_some_hours_and_ends_it(
+    engine: Engine,
+    make_interaction: InteractionFactory,
+    discord_client: RecordingClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(clash_cog, "utc_now", lambda: NOTICE_NOW)
+    discord_client.reply("GET", "/applications/@me", APPLICATION)
+    cog = _cog(engine, discord_client)
+
+    await Clash.trust.invoke(cog, make_interaction("trust"), [_trust_option(3)])
+
+    assert _trusted_until(engine) == NOTICE_NOW + timedelta(hours=3)
+    assert f"<t:{int((NOTICE_NOW + timedelta(hours=3)).timestamp())}" in str(_sent(discord_client)["data"])
+
+    await Clash.trust.invoke(cog, make_interaction("trust"), [_trust_option(0)])
+
+    assert _trusted_until(engine) is None
+
+
+async def test_only_an_owner_turns_trust_on(
+    engine: Engine,
+    make_interaction: InteractionFactory,
+    discord_client: RecordingClient,
+) -> None:
+    discord_client.reply("GET", "/applications/@me", {**APPLICATION, "owner": user_json(id="99", username="o")})
+
+    await Clash.trust.invoke(_cog(engine, discord_client), make_interaction("trust"), [_trust_option(3)])
+
+    assert _trusted_until(engine) is None
+    assert "Only the bot's owners" in _sent(discord_client)["data"]["content"]
 
 
 CLASH_COGS = [Clash, ClashSchedule, ClashRegistrations, ClashTracking, ClashPlayerData]
@@ -423,7 +480,9 @@ async def test_the_deadline_form_stores_hours_and_an_empty_one_goes_back_to_lock
     assert "6 hours before lock-in opens" in _panel_text(discord_client)
 
     await Clash.form_submit.invoke(
-        cog, make_modal_submit("clash-form:deadline", {"hours": ""}, guild_id=GUILD_ID, permissions=MANAGER), ["deadline"],
+        cog,
+        make_modal_submit("clash-form:deadline", {"hours": ""}, guild_id=GUILD_ID, permissions=MANAGER),
+        ["deadline"],
     )
     assert _stored(engine).deadline_hours_before is None
     assert "When lock-in opens" in _panel_text(discord_client)
@@ -460,7 +519,9 @@ async def test_the_format_form_stores_the_pattern_and_banner(
 
     values = {"pattern": "{clash}, day {n}", "banner": "https://example.com/clash.png"}
     await Clash.form_submit.invoke(
-        cog, make_modal_submit("clash-form:format", values, guild_id=GUILD_ID, permissions=MANAGER), ["format"],
+        cog,
+        make_modal_submit("clash-form:format", values, guild_id=GUILD_ID, permissions=MANAGER),
+        ["format"],
     )
 
     stored = _stored(engine)
@@ -470,7 +531,10 @@ async def test_the_format_form_stores_the_pattern_and_banner(
     await Clash.form_submit.invoke(
         cog,
         make_modal_submit(
-            "clash-form:format", {"pattern": "{clash} Day {n}", "banner": ""}, guild_id=GUILD_ID, permissions=MANAGER,
+            "clash-form:format",
+            {"pattern": "{clash} Day {n}", "banner": ""},
+            guild_id=GUILD_ID,
+            permissions=MANAGER,
         ),
         ["format"],
     )
@@ -511,7 +575,10 @@ async def test_a_member_who_may_not_manage_the_server_changes_nothing(
     cog = _cog(engine, discord_client)
     click = make_component_interaction("clash-set:schedule", guild_id=GUILD_ID, permissions=Permissions.SEND_MESSAGES)
     pick = make_component_interaction(
-        "clash-pick:channel", guild_id=GUILD_ID, permissions=Permissions.SEND_MESSAGES, values=["5"],
+        "clash-pick:channel",
+        guild_id=GUILD_ID,
+        permissions=Permissions.SEND_MESSAGES,
+        values=["5"],
     )
     form = make_modal_submit("clash-form:deadline", {"hours": "3"}, guild_id=GUILD_ID, permissions=Permissions.SEND_MESSAGES)
 
@@ -546,7 +613,9 @@ async def test_the_panel_shows_the_next_clash_the_bot_found(
     phase = ClashPhase(id=1, registration_time=opens - timedelta(hours=1), start_time=opens)
     with Session(engine) as session:
         store_days(
-            session, Platform.EUW1, [ClashTournament(id=7, name_key="worlds", name_key_secondary="day_2", schedule=[phase])],
+            session,
+            Platform.EUW1,
+            [ClashTournament(id=7, name_key="worlds", name_key_secondary="day_2", schedule=[phase])],
         )
         session.commit()
     interaction = make_interaction("setup", guild_id=GUILD_ID, permissions=MANAGER)

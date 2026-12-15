@@ -1,10 +1,13 @@
 """The /clash command group: linking Riot accounts, and the settings panel a guild's Clash is run from."""
 
+from datetime import timedelta
+from typing import Annotated
 lazy from functools import cached_property
 lazy from typing import TYPE_CHECKING, override
 
+from wd_bot.commands import Describe, Range
 lazy from sqlmodel import Session
-lazy from wd_bot.checks import member_has
+lazy from wd_bot.checks import is_owner, member_has
 lazy from wd_bot.cogs import Cog, GroupCog
 lazy from wd_db.extension.lifecycle import soft_delete
 
@@ -23,7 +26,14 @@ lazy from wd_errors import Refused
 lazy from wd_types.clock import utc_now
 
 lazy from winter_dragon.cogs.riot.client import RiotClient
-lazy from winter_dragon.cogs.riot.linking import LINKED_CHANNEL, LINKING_PAGE, LinkNotice, pending_notices
+lazy from winter_dragon.cogs.riot.linking import (
+    LINKED_CHANNEL,
+    LINKING_PAGE,
+    LinkNotice,
+    end_trust,
+    pending_notices,
+    trust_until,
+)
 lazy from winter_dragon.cogs.riot.settings import NeedsRiot
 lazy from winter_dragon.config import Settings
 lazy from winter_dragon.notify import Listener
@@ -148,6 +158,33 @@ class Clash(NeedsRiot, GroupCog, name="clash", description="League of Legends Cl
         await interaction.respond(components=[shown], ephemeral=True)
         if interaction.user is not None:
             self.link_commands[int(interaction.user.id)] = LinkCommand(interaction, utc_now())
+
+    @Cog.command(name="trust", description="Link typed Riot IDs without an icon, for some hours (bot owners only)")
+    async def trust(
+        self,
+        interaction: CommandInteraction,
+        hours: Annotated[int, Describe("Hours to trust typed Riot IDs; 0 ends it now"), Range(min_value=0, max_value=72)],
+    ) -> None:
+        """Let typed Riot IDs link at once for ``hours``, or end that now with 0; only the bot's owners may.
+
+        Accounts linked meanwhile are marked as trusted, not proven, so they can be found and revoked later.
+        """
+        user = interaction.user
+        if user is None or not await is_owner(self.bot.client, user.id):
+            msg = "Only the bot's owners can do that."
+            raise Refused(msg)
+        now = utc_now()
+        with Session(self.bind) as session:
+            if hours:
+                ends_at = now + timedelta(hours=hours)
+                trust_until(session, ends_at, int(user.id))
+                stamp = int(ends_at.timestamp())
+                text = f"Typed Riot IDs link at once, with no profile icon, until <t:{stamp}:F> (<t:{stamp}:R>)."
+            else:
+                end_trust(session)
+                text = "Typed Riot IDs need a profile icon again."
+            session.commit()
+        await interaction.respond(components=[card(Tone.WAIT, block("## Riot ID trust", text))], ephemeral=True)
 
     @Cog.command(
         name="setup",
