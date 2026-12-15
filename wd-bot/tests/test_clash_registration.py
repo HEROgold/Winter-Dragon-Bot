@@ -12,7 +12,7 @@ from wd_discord.testing import RecordingClient, member_json
 from winter_dragon.cogs.clash.registration import ClashEntry, ClashEntryPlayer, ClashRegistration, Confirmation
 from winter_dragon.cogs.clash.registration_cog import ClashRegistrations
 from winter_dragon.cogs.clash.schedule import ClashDay, store_days
-from winter_dragon.cogs.clash.settings import change_settings
+from winter_dragon.cogs.clash.settings import Posting, change_settings
 from winter_dragon.cogs.clash.testing import (
     BOARD_MESSAGE,
     CAPTAIN,
@@ -67,7 +67,9 @@ async def test_a_check_posts_one_board_per_clash_with_a_section_for_each_day(
         assert (registration.guild_id, registration.message_id) == (GUILD, BOARD_MESSAGE)
 
 
-async def test_nothing_is_posted_with_registration_off(
+@pytest.mark.parametrize("posting", [Posting.OFF, Posting.SCHEDULE])
+async def test_no_board_is_posted_without_registration(
+    posting: Posting,
     engine: Engine,
     registrations: ClashRegistrations,
     clash_discord: RecordingClient,
@@ -75,7 +77,7 @@ async def test_nothing_is_posted_with_registration_off(
     store_world_days(engine)
     link(engine, CAPTAIN)
     with Session(engine) as session:
-        change_settings(session, GUILD, registration_enabled=False, channel_id=CHANNEL)
+        change_settings(session, GUILD, posting=posting, channel_id=CHANNEL)
         session.commit()
 
     await posted(registrations)

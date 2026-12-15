@@ -258,6 +258,13 @@ feat(riot): let bot owners trust typed Riot IDs for a while.
 - `upgrade() -> None` — Apply this revision.
 - `downgrade() -> None` — Undo this revision, except the enum value Postgres can't drop.
 
+## `winter_dragon.migrations.versions.2026_12_15_661f60fdbfda_feat_clash_one_setting_for_what_the_bot_` — `src/winter_dragon/migrations/versions/2026_12_15_661f60fdbfda_feat_clash_one_setting_for_what_the_bot_.py`
+feat(clash): one setting for what the bot posts.
+
+- module names: revision: str, down_revision: str | None, branch_labels: str | None, depends_on: str | None, POSTING
+- `upgrade() -> None` — Merge the schedule and registration switches into one setting, and keep which boards take answers.
+- `downgrade() -> None` — Split the setting back into the two switches.
+
 ## `winter_dragon.migrations.versions.2026_12_15_83722e88c125_fix_clash_read_a_newly_linked_server_s_` — `src/winter_dragon/migrations/versions/2026_12_15_83722e88c125_fix_clash_read_a_newly_linked_server_s_.py`
 fix(clash): read a newly linked server's Clash schedule within 15 minutes.
 

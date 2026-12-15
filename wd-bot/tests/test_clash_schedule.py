@@ -11,6 +11,8 @@ from wd_discord.errors import ApiResponseError, JsonErrorCode
 from wd_discord.testing import RecordingClient, member_json, message_json
 
 from winter_dragon.cogs.clash.cards import clash_post, next_clash_line
+from winter_dragon.cogs.clash.registration import ClashRegistration
+from winter_dragon.cogs.clash.registration_cog import ClashRegistrations
 from winter_dragon.cogs.clash.schedule import (
     ClashDay,
     ClashPost,
@@ -22,7 +24,7 @@ from winter_dragon.cogs.clash.schedule import (
     store_days,
 )
 from winter_dragon.cogs.clash.schedule_cog import ClashSchedule
-from winter_dragon.cogs.clash.settings import GuildClashSettings, change_settings
+from winter_dragon.cogs.clash.settings import GuildClashSettings, Posting, change_settings
 from winter_dragon.cogs.riot.api import ClashPhase, ClashTournament
 from winter_dragon.cogs.riot.linking import LinkedAccount, ProvenBy
 from winter_dragon.cogs.riot.routing import Platform
@@ -70,7 +72,7 @@ def _link(engine: Engine, user_id: int, platform: Platform) -> None:
 
 def _enable(engine: Engine, **changes: object) -> None:
     with Session(engine) as session:
-        change_settings(session, GUILD, schedule_enabled=True, channel_id=CHANNEL, **changes)
+        change_settings(session, GUILD, **{"posting": Posting.SCHEDULE, "channel_id": CHANNEL} | changes)
         session.commit()
 
 
@@ -226,7 +228,7 @@ async def test_nothing_is_posted_or_made_with_the_schedule_off(
 ) -> None:
     _link(engine, 3, Platform.EUW1)
     with Session(engine) as session:
-        change_settings(session, GUILD, schedule_enabled=False, channel_id=CHANNEL)
+        change_settings(session, GUILD, posting=Posting.OFF, channel_id=CHANNEL)
         session.commit()
 
     await _cog(engine, discord, riot).check(NOW)
@@ -367,7 +369,7 @@ async def test_without_a_channel_the_events_are_made_but_nothing_is_posted(
 ) -> None:
     _link(engine, 3, Platform.EUW1)
     with Session(engine) as session:
-        change_settings(session, GUILD, schedule_enabled=True)
+        change_settings(session, GUILD, posting=Posting.SCHEDULE)
         session.commit()
 
     await _cog(engine, discord, riot).check(NOW)
@@ -462,3 +464,128 @@ def test_a_clash_post_without_a_ping_role_or_banner_has_only_text(engine: Engine
     shown = clash_post(clash, GuildClashSettings(id=GUILD), show_region=False).model_dump(mode="json", exclude_none=True)
 
     assert {each["type"] for each in _nested([shown])} == {17, 10}
+
+
+async def _both_checks(engine: Engine, discord: RecordingClient, riot: FakeRiotClient, now: datetime) -> None:
+    """Run a schedule check, a registration check and a schedule check again, as the bot's ticks do."""
+    schedule = _cog(engine, discord, riot)
+    await schedule.check(now)
+    await detached_cog(ClashRegistrations, engine=engine, client=discord).check(now)
+    await schedule.check(now)
+
+
+async def test_with_registration_the_board_is_the_only_message_and_the_events_link_to_it(
+    engine: Engine,
+    riot: FakeRiotClient,
+    discord: RecordingClient,
+) -> None:
+    _link(engine, 3, Platform.EUW1)
+    _enable(engine, posting=Posting.REGISTRATION, ping_role_id=PING_ROLE, banner_url="https://example.com/clash.png")
+
+    await _both_checks(engine, discord, riot, NOW)
+
+    [board] = _posts(discord)
+    text = _texts(board.json["components"])
+    assert f"<@&{PING_ROLE}>" in text
+    assert f"Lock-in opens <t:{int((DAY_ONE - timedelta(hours=1)).timestamp())}:F>" in text
+    assert any(each["type"] == 12 for each in _nested(board.json["components"])), "the banner is on the board"
+    assert [event.json["name"] for event in _events(discord)] == ["Worlds Clash Day 1", "Worlds Clash Day 2"]
+    assert all(
+        f"Sign up: https://discord.com/channels/{GUILD}/{CHANNEL}/900" in e.json["description"] for e in _events(discord)
+    )
+    with Session(engine) as session:
+        assert list(session.exec(alive(ClashPost))) == []
+
+
+@pytest.mark.parametrize("later", [Posting.OFF, Posting.SCHEDULE])
+async def test_a_changed_setting_leaves_the_board_of_a_posted_clash_working(
+    later: Posting,
+    engine: Engine,
+    riot: FakeRiotClient,
+    discord: RecordingClient,
+) -> None:
+    _link(engine, 3, Platform.EUW1)
+    _enable(engine, posting=Posting.REGISTRATION)
+    await _both_checks(engine, discord, riot, NOW)
+
+    _enable(engine, posting=later, naming_pattern="{clash} round {n}")
+    discord.reply("PATCH", f"/channels/{CHANNEL}/messages/900", message_json(id="900", channel_id=str(CHANNEL)))
+    await _both_checks(engine, discord, riot, NOW + timedelta(hours=1))
+
+    assert len(_posts(discord)) == 1
+    edit = discord.requests_to("PATCH", f"/channels/{CHANNEL}/messages/900")[-1]
+    assert [each for each in _nested(edit.json["components"]) if each["type"] == 2], "its buttons stay"
+    assert len(_events(discord)) == 2
+
+
+async def test_turning_registration_on_leaves_the_posted_schedule_of_this_clash(
+    engine: Engine,
+    riot: FakeRiotClient,
+    discord: RecordingClient,
+) -> None:
+    _link(engine, 3, Platform.EUW1)
+    _enable(engine)
+    await _both_checks(engine, discord, riot, NOW)
+
+    _enable(engine, posting=Posting.REGISTRATION)
+    await _both_checks(engine, discord, riot, NOW + timedelta(hours=1))
+
+    assert len(_posts(discord)) == 1
+    with Session(engine) as session:
+        assert list(session.exec(alive(ClashRegistration))) == []
+
+
+async def test_turning_posts_off_still_marks_a_cancelled_day_of_a_posted_clash(
+    engine: Engine,
+    riot: FakeRiotClient,
+    discord: RecordingClient,
+) -> None:
+    _link(engine, 3, Platform.EUW1)
+    _enable(engine)
+    await _both_checks(engine, discord, riot, NOW)
+    _enable(engine, posting=Posting.OFF)
+    riot.tournaments[Platform.EUW1] = _worlds(cancelled_day_two=True)
+    discord.reply("PATCH", f"/channels/{CHANNEL}/messages/900", message_json(id="900", channel_id=str(CHANNEL)))
+    discord.reply("PATCH", f"/guilds/{GUILD}/scheduled-events/502", _event_json(502, status=4))
+
+    await _cog(engine, discord, riot).check(NOW + timedelta(hours=24))
+
+    [edit] = discord.requests_to("PATCH", f"/channels/{CHANNEL}/messages/900")
+    assert "Cancelled" in _texts(edit.json["components"])
+    assert len(discord.requests_to("PATCH", f"/guilds/{GUILD}/scheduled-events/502")) == 1
+
+
+async def test_the_schedule_with_tracking_on_is_one_message_without_buttons(
+    engine: Engine,
+    riot: FakeRiotClient,
+    discord: RecordingClient,
+) -> None:
+    _link(engine, 3, Platform.EUW1)
+    _enable(engine, tracking_enabled=True)
+
+    await _both_checks(engine, discord, riot, NOW)
+
+    [board] = _posts(discord)
+    assert [each for each in _nested(board.json["components"]) if each["type"] == 2] == []
+    assert len(_events(discord)) == 2
+    assert "Sign up" not in _events(discord)[0].json["description"]
+
+
+async def test_with_posts_off_only_the_posted_clash_gets_events_for_new_days(
+    engine: Engine,
+    riot: FakeRiotClient,
+    discord: RecordingClient,
+) -> None:
+    _link(engine, 3, Platform.EUW1)
+    riot.tournaments[Platform.EUW1] = _worlds()[:1]
+    _enable(engine)
+    await _both_checks(engine, discord, riot, NOW)
+    _enable(engine, posting=Posting.OFF)
+    later = _tournament(103, "bard_cup", "day_1", DAY_ONE + timedelta(days=14))
+    riot.tournaments[Platform.EUW1] = [*_worlds(), later]
+    discord.reply("PATCH", f"/channels/{CHANNEL}/messages/900", message_json(id="900", channel_id=str(CHANNEL)))
+
+    await _both_checks(engine, discord, riot, NOW + timedelta(hours=24))
+
+    assert [event.json["name"] for event in _events(discord)] == ["Worlds Clash Day 1", "Worlds Clash Day 2"]
+    assert len(_posts(discord)) == 1

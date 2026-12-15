@@ -27,7 +27,7 @@ lazy from wd_discord.snowflake import Snowflake
 lazy from winter_dragon.ui import Tone, block, card
 
 lazy from .schedule import CANCELLED_MARK, DAY_NUMBER, clash_title
-lazy from .settings import PlacementRule, PlacementStrategy, clash_day_name
+lazy from .settings import PlacementRule, PlacementStrategy, Posting, clash_day_name
 
 
 if TYPE_CHECKING:
@@ -43,8 +43,7 @@ if TYPE_CHECKING:
 class Setting(StrEnum):
     """One setting of the setup panel; it's part of its Change button's custom ID."""
 
-    SCHEDULE = "schedule"
-    REGISTRATION = "registration"
+    POSTING = "posting"
     TRACKING = "tracking"
     CHANNEL = "channel"
     ORGANISER = "organiser"
@@ -59,10 +58,6 @@ class Setting(StrEnum):
     def toggled_column(self) -> str | None:
         """The settings flag a Change button flips; ``None`` when the button asks for a value first."""
         match self:
-            case Setting.SCHEDULE:
-                return "schedule_enabled"
-            case Setting.REGISTRATION:
-                return "registration_enabled"
             case Setting.TRACKING:
                 return "tracking_enabled"
             case Setting.TIMESTAMPS:
@@ -142,20 +137,13 @@ def setup_panel(settings: GuildClashSettings, controls: SetupControls, next_day:
     """Return the setup panel: each setting with its value and a button to change it, and the next Clash found."""
     return card(
         Tone.ACT,
-        block("## Clash settings", "Each part of Clash is turned on separately.", next_clash_line(next_day, settings)),
-        _toggle(
+        block("## Clash settings", next_clash_line(next_day, settings)),
+        _row(
             controls,
-            Setting.SCHEDULE,
-            "Schedule",
-            settings.schedule_enabled,
-            "Posts each Clash and makes a Discord event for each day.",
-        ),
-        _toggle(
-            controls,
-            Setting.REGISTRATION,
-            "Registration",
-            settings.registration_enabled,
-            "A board where teams and players confirm each day.",
+            Setting.POSTING,
+            "Clash posts",
+            f"{settings.posting.label}. {settings.posting.description}",
+            "A change applies from the next Clash.",
         ),
         _toggle(
             controls,
@@ -241,6 +229,18 @@ def picker(setting: Setting, settings: GuildClashSettings, controls: SetupContro
                 min_values=0,
                 max_values=1,
             )
+        case Setting.POSTING:
+            title = "Clash posts"
+            options = [
+                SelectOption(
+                    label=posting.label,
+                    value=posting.value,
+                    description=posting.description,
+                    default=posting is settings.posting,
+                )
+                for posting in Posting
+            ]
+            menu = StringSelect(custom_id=custom_id, options=options, placeholder="Choose what the bot posts")
         case Setting.PLACEMENT:
             title = "Placement"
             options = [
@@ -275,6 +275,7 @@ def picker(setting: Setting, settings: GuildClashSettings, controls: SetupContro
             msg = f"{setting} isn't picked from a menu."
             raise ValueError(msg)
     prompt = {
+        Setting.POSTING: "Pick one. Clashes already posted stay as they are.",
         Setting.PLACEMENT: "Pick one.",
         Setting.RULES: "Pick every rule the draw follows. Members are always placed within their region.",
     }.get(setting, "Pick one, or clear the choice to unset it.")
@@ -306,17 +307,23 @@ def _day_block(clash: Clash, day: ClashDay, settings: GuildClashSettings) -> Tex
     return block(f"**{name}**", f"Lock-in opens {when(day.lock_in_at, settings)}", f"Starts {when(day.starts_at, settings)}")
 
 
+def announcement(clash: Clash, settings: GuildClashSettings) -> list[TextDisplay | MediaGallery]:
+    """Return what every message about ``clash`` starts with: the guild's ping role and banner, when it set them."""
+    parts: list[TextDisplay | MediaGallery] = []
+    if settings.ping_role_id is not None and not clash.cancelled:
+        parts.append(block(f"<@&{settings.ping_role_id}>"))
+    if settings.banner_url is not None:
+        parts.append(MediaGallery(items=[MediaGalleryItem(media=UnfurledMediaItem(url=settings.banner_url))]))
+    return parts
+
+
 def clash_post(clash: Clash, settings: GuildClashSettings, *, show_region: bool) -> Container:
     """Return the message announcing ``clash``: its name, banner, and each day with its lock-in and start.
 
     ``show_region`` names the platform in the title, for a guild with members on more than one.
     """
     region = f" ({clash.platform.label})" if show_region else ""
-    body: list[TextDisplay | MediaGallery] = []
-    if settings.ping_role_id is not None and not clash.cancelled:
-        body.append(block(f"<@&{settings.ping_role_id}>"))
-    if settings.banner_url is not None:
-        body.append(MediaGallery(items=[MediaGalleryItem(media=UnfurledMediaItem(url=settings.banner_url))]))
+    body = announcement(clash, settings)
     intro = "Every day of this Clash is cancelled." if clash.cancelled else "Team formation is open in the League client."
     body.append(block(f"## {clash.title}{region}", intro))
     body.extend(_day_block(clash, day, settings) for day in clash.days)

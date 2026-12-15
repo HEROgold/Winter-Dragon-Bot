@@ -15,6 +15,7 @@ from sqlalchemy import BigInteger
 from sqlmodel import Field, Session, col, select
 from wd_db.extension.lifecycle import LifecycleModel, Ownership, Through
 lazy from wd_db.extension.lifecycle import alive, alive_by_id, soft_delete, upsert
+lazy from wd_discord.snowflake import Snowflake
 lazy from wd_errors import Refused
 
 lazy from winter_dragon.cogs.riot.linking import LinkedAccount
@@ -22,16 +23,16 @@ lazy from winter_dragon.cogs.team.models import Team, TeamKind
 lazy from winter_dragon.cogs.team.service import members_of
 lazy from winter_dragon.data_categories import DataCategory
 
+lazy from .schedule import ClashPost, clash_of
+lazy from .settings import GuildClashSettings, Posting
+
 
 if TYPE_CHECKING:
     lazy from collections.abc import Sequence
 
-    lazy from wd_discord.snowflake import Snowflake
-
     lazy from winter_dragon.cogs.riot.routing import Platform
 
     from .schedule import Clash, ClashDay
-    from .settings import GuildClashSettings
 
 
 TEAM_SIZE = 5
@@ -61,6 +62,8 @@ class ClashRegistration(LifecycleModel, table=True):
     message_id: int = Field(sa_type=BigInteger)
     signature: str = ""
     """A digest of what the board shows, so it is only edited when that changes."""
+    takes_answers: bool = True
+    """Whether members register on the board; set when it's posted, so a changed setting leaves this Clash alone."""
 
 
 class ClashEntry(LifecycleModel, table=True):
@@ -105,6 +108,19 @@ class Listed:
         """How many of the team's five places nobody has taken: those with no member, or a member who declined."""
         taking = sum(player.confirmation is not Confirmation.DECLINED for player in self.players)
         return max(TEAM_SIZE - taking, 0)
+
+
+def guilds_using_clash(session: Session, now: datetime) -> list[Snowflake]:
+    """Return the guilds to look after: those that post or track Clashes, and those with a message of one not yet over."""
+    wanted = (col(GuildClashSettings.posting) != Posting.OFF) | col(GuildClashSettings.tracking_enabled)
+    guilds = {row.id for row in session.exec(alive(GuildClashSettings).where(wanted))}
+    for posted in (*session.exec(alive(ClashPost)), *session.exec(alive(ClashRegistration))):
+        if posted.guild_id in guilds:
+            continue
+        clash = clash_of(session, posted.first_day_id)
+        if clash is not None and clash.ends_at > now:
+            guilds.add(posted.guild_id)
+    return [Snowflake(guild_id) for guild_id in sorted(guilds)]
 
 
 def registration_of(session: Session, guild_id: Snowflake, clash: Clash) -> ClashRegistration | None:
