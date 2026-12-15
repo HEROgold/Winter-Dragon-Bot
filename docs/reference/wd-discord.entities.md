@@ -738,13 +738,15 @@ Messages (https://docs.discord.com/developers/resources/message).
 - `reaction_name(emoji: ReactionEmoji) -> str` — Return ``emoji`` as Discord's reaction routes name it: the unicode character, or ``name:id``.
 
 ### `class BaseMessage(ClientBound)`
-What can be done to a message knowing only its channel and ID: read, edit, delete, react to and pin it.
+What can be done to a message knowing only its channel and ID: read, edit, delete, answer, react to and pin it.
 
 - `@property channel -> PartialChannel` — The channel the message was sent in.
 - `@property jump_url -> str` — A link that opens the message; works in DMs and guilds alike.
 - `async fetch(*, reuse_response: bool=False) -> Message | NetworkError` — GET /channels/{channel_id}/messages/{message_id}; needs READ_MESSAGE_HISTORY in a guild.
 - `async edit(content: str | None=None, *, embeds: Sequence[Embed] | None=None, components: Sequence[MessageComponent] | None=None, files: Sequence[File]=()) -> Message | NetworkError` — PATCH /channels/{channel_id}/messages/{message_id} - edit a message the bot sent.
 - `async delete(*, reason: Reason=None) -> NetworkError | None` — DELETE /channels/{channel_id}/messages/{message_id}; someone else's message needs MANAGE_MESSAGES.
+- `async reply(content: str | None=None, *, embeds: Sequence[Embed] | None=None, components: Sequence[MessageComponent] | None=None) -> Message | NetworkError` — POST /channels/{channel_id}/messages - send a message that answers this one.
+- `async start_thread(name: str, *, auto_archive: ThreadArchiveMinutes | None=None, reason: Reason=None) -> Channel | NetworkError` — POST /channels/{channel_id}/messages/{message_id}/threads; needs CREATE_PUBLIC_THREADS.
 - `async add_reaction(emoji: ReactionEmoji) -> NetworkError | None` — PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji}/@me - react as the bot.
 - `async remove_reaction(emoji: ReactionEmoji, user: BaseUser | BaseMember | None=None) -> NetworkError | None` — DELETE .../reactions/{emoji}/{user_id} - take back the bot's reaction, or ``user``'s (needs MANAGE_MESSAGES).
 - `async clear_reactions(emoji: ReactionEmoji | None=None) -> NetworkError | None` — DELETE .../reactions[/{emoji}] - remove every reaction, or every one with ``emoji``; needs MANAGE_MESSAGES.

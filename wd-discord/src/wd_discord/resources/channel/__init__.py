@@ -7,7 +7,7 @@ lazy from wd_discord.resources.channel.channel import Channel
 lazy from wd_discord.resources.channel.forum import DefaultReaction, ForumLayoutType, ForumTag, SortOrderType, VideoQualityMode
 lazy from wd_discord.resources.channel.overwrite import OverwriteType, PermissionOverwrite
 lazy from wd_discord.resources.channel.params import ChannelParams, GuildChannelParams, OverwriteParams
-lazy from wd_discord.resources.channel.thread import ThreadMember, ThreadMetadata
+lazy from wd_discord.resources.channel.thread import ThreadArchiveMinutes, ThreadMember, ThreadMetadata
 
 
 __all__ = [
@@ -21,6 +21,7 @@ __all__ = [
     "OverwriteType",
     "PermissionOverwrite",
     "SortOrderType",
+    "ThreadArchiveMinutes",
     "ThreadMember",
     "ThreadMetadata",
     "VideoQualityMode",

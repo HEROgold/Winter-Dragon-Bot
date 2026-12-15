@@ -55,6 +55,14 @@ class MessageFlags(IntFlag):
     """The message is laid out with components v2; it can't have ``content`` or ``embeds``, and keeps the flag for good."""
 
 
+class MessageReferencePayload(TypedDict):
+    """The message a sent message answers (https://docs.discord.com/developers/resources/message#message-reference-structure)."""
+
+    message_id: str
+    fail_if_not_exists: bool
+    """Whether Discord refuses the answer when that message is gone, instead of sending it as a plain message."""
+
+
 class MessageData(TypedDict, total=False):
     """The body of a response to an interaction (object -> API)."""
 
@@ -62,6 +70,7 @@ class MessageData(TypedDict, total=False):
     embeds: list[Embed]
     components: list[MessageComponent]
     flags: MessageFlags
+    message_reference: MessageReferencePayload
     attachments: list[dict[str, object]]
     """The partial attachment object of each uploaded file; see :mod:`wd_discord.files`."""
     choices: list[dict[str, object]]

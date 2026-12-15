@@ -7,12 +7,13 @@ lazy from wd_config.discord import URLS
 
 lazy from wd_discord.audit import reason_headers
 lazy from wd_discord.entities.base import ClientBound, Entity, Partial, no_content
-lazy from wd_discord.entities.channel import PartialChannel
+lazy from wd_discord.entities.channel import Channel, PartialChannel
 lazy from wd_discord.entities.emoji import Emoji
 lazy from wd_discord.entities.guild import PartialGuild
 lazy from wd_discord.entities.user import User
 lazy from wd_discord.files import request_body
 lazy from wd_discord.gateway.events import Message as MessageModel
+lazy from wd_discord.limits import MAX_CHANNEL_NAME_LENGTH, truncate
 lazy from wd_discord.partial_emoji import PartialEmoji
 lazy from wd_discord.responses import message_data
 
@@ -29,6 +30,8 @@ if TYPE_CHECKING:
     from wd_discord.entities.member import BaseMember
     from wd_discord.entities.user import BaseUser
     from wd_discord.files import File
+    from wd_discord.payloads import ThreadPayload
+    from wd_discord.resources.channel import ThreadArchiveMinutes
     from wd_discord.resources.message import Attachment, Reaction
     from wd_discord.snowflake import Snowflake
 
@@ -49,7 +52,7 @@ def reaction_name(emoji: ReactionEmoji) -> str:
 
 
 class BaseMessage(ClientBound):
-    """What can be done to a message knowing only its channel and ID: read, edit, delete, react to and pin it."""
+    """What can be done to a message knowing only its channel and ID: read, edit, delete, answer, react to and pin it."""
 
     if TYPE_CHECKING:
 
@@ -101,6 +104,40 @@ class BaseMessage(ClientBound):
     async def delete(self, *, reason: Reason = None) -> NetworkError | None:
         """DELETE /channels/{channel_id}/messages/{message_id}; someone else's message needs MANAGE_MESSAGES."""
         return no_content(await self.client.delete(self._path, json={}, headers=reason_headers(reason)))
+
+    async def reply(
+        self,
+        content: str | None = None,
+        *,
+        embeds: Sequence[Embed] | None = None,
+        components: Sequence[MessageComponent] | None = None,
+    ) -> Message | NetworkError:
+        """POST /channels/{channel_id}/messages - send a message that answers this one.
+
+        When this message is gone by then, Discord sends the answer as a plain message. Discord needs at least one of
+        ``content``, ``embeds`` or ``components``.
+        """
+        payload = message_data(content=content, embeds=embeds, components=components)
+        payload["message_reference"] = {"message_id": str(self.id), "fail_if_not_exists": False}
+        return self._entity(await self.client.post(t"/channels/{self.channel_id}/messages", json=payload), Message)
+
+    async def start_thread(
+        self,
+        name: str,
+        *,
+        auto_archive: ThreadArchiveMinutes | None = None,
+        reason: Reason = None,
+    ) -> Channel | NetworkError:
+        """POST /channels/{channel_id}/messages/{message_id}/threads; needs CREATE_PUBLIC_THREADS.
+
+        The thread has this message's ID, and a message holds one thread. ``name`` is cut to Discord's limit. Without
+        ``auto_archive``, the thread is archived after as long as the channel sets.
+        """
+        payload: ThreadPayload = {"name": truncate(name, MAX_CHANNEL_NAME_LENGTH)}
+        if auto_archive is not None:
+            payload["auto_archive_duration"] = int(auto_archive)
+        result = await self.client.post(self._path + t"/threads", json=payload, headers=reason_headers(reason))
+        return self._entity(result, Channel)
 
     async def add_reaction(self, emoji: ReactionEmoji) -> NetworkError | None:
         """PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji}/@me - react as the bot."""

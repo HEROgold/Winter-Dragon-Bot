@@ -1,9 +1,19 @@
 """Thread metadata and member models for the Discord Channel object."""
 
 from datetime import datetime
+lazy from enum import IntEnum
 
 from wd_discord.models import DiscordModel
 from wd_discord.snowflake import Snowflake
+
+
+class ThreadArchiveMinutes(IntEnum):
+    """After how many minutes without messages Discord archives a thread (https://docs.discord.com/developers/resources/channel#thread-metadata-object)."""
+
+    HOUR = 60
+    DAY = 1440
+    THREE_DAYS = 4320
+    WEEK = 10080
 
 
 class ThreadMetadata(DiscordModel):
