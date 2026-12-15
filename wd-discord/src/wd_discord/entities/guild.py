@@ -4,7 +4,6 @@ from dataclasses import dataclass
 lazy from typing import TYPE_CHECKING, Any, override
 
 lazy from wd_discord.audit import reason_headers
-lazy from wd_discord.cache import StateCache
 lazy from wd_discord.client import is_network_error
 lazy from wd_discord.entities.base import ClientBound, Entity, Partial, every_page, no_content, parse, parse_all
 lazy from wd_discord.entities.channel import Channel, PartialChannel
@@ -17,19 +16,14 @@ lazy from wd_discord.entities.scheduled_event import PartialScheduledEvent, Sche
 lazy from wd_discord.entities.voice import VoiceState
 lazy from wd_discord.limits import MAX_MEMBERS_PER_PAGE
 lazy from wd_discord.permission_solver import PermissionSolver
-lazy from wd_discord.resources.channel import Channel as ChannelModel
-lazy from wd_discord.resources.guild import Emoji as EmojiModel
 lazy from wd_discord.resources.guild import Guild as GuildModel
-lazy from wd_discord.resources.guild import GuildMember
-lazy from wd_discord.resources.guild import Role as RoleModel
-lazy from wd_discord.resources.guild import Sticker as StickerModel
 lazy from wd_discord.resources.guild import WelcomeScreen as WelcomeScreenModel
 lazy from wd_discord.resources.guild import WelcomeScreenChannel as WelcomeScreenChannelModel
 lazy from wd_discord.snowflake import Snowflake
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator
+    from collections.abc import Generator
     from datetime import datetime
     from string.templatelib import Template
 
@@ -40,7 +34,6 @@ if TYPE_CHECKING:
     from wd_discord.entities.user import BaseUser
     from wd_discord.gateway.events import GuildCreate
     from wd_discord.image import ImageHash
-    from wd_discord.models import DiscordModel
     from wd_discord.partial_emoji import PartialEmoji
     from wd_discord.permissions import Permissions
     from wd_discord.resources.channel import GuildChannelParams
@@ -184,25 +177,24 @@ class BaseGuild(ClientBound):
 
     # --- From Discord: a request each, whose answer also updates the cache ------------------------
 
-    async def _stored[M: DiscordModel, E: Entity[Any]](  # noqa: PLR0913 - route, model, store and entity are each one step
+    async def _stored[E: Entity[Any]](
         self,
         route: Template,
-        model: type[M],
-        store: Callable[[StateCache, Snowflake, list[M]], object],
         entity: type[E],
         *args: object,
         params: dict[str, str] | None = None,
         reuse_response: bool = False,
     ) -> Generator[E] | NetworkError:
-        """GET ``route`` as a list of ``model``; ``store`` it in the state cache, then wrap each item as ``entity``.
+        """GET ``route`` as a list of ``entity``; store it in the state cache, then wrap each item.
 
-        ``store`` is a :class:`~wd_discord.cache.StateCache` method taking this guild's ID, and ``args`` follow
-        the client and the item in ``entity``'s call. A failure leaves the cache as it was.
+        :meth:`~wd_discord.cache.StateCache.store_all` picks where ``entity``'s model goes, and ``args`` follow the
+        model in ``entity``'s constructor. A failure leaves the cache as it was.
         """
-        parsed = parse_all(await self.client.get(route, params=params or {}, reuse_response=reuse_response), model)
+        result = await self.client.get(route, params=params or {}, reuse_response=reuse_response)
+        parsed = parse_all(result, entity.model_type)
         if is_network_error(parsed):
             return parsed
-        store(self.client.cache, self.id, parsed)
+        self.client.cache.store_all(self.id, entity.model_type, parsed)
         return (entity(self.client, item, *args) for item in parsed)
 
     async def fetch(self, *, with_counts: bool = False, reuse_response: bool = False) -> Guild | NetworkError:
@@ -226,9 +218,7 @@ class BaseGuild(ClientBound):
 
         Stores the answer in the client's gateway :class:`~wd_discord.cache.StateCache`.
         """
-        return await self._stored(
-            t"/guilds/{self.id}/channels", ChannelModel, StateCache.store_channels, Channel, reuse_response=reuse_response
-        )
+        return await self._stored(t"/guilds/{self.id}/channels", Channel, reuse_response=reuse_response)
 
     async def create_channel(
         self,
@@ -260,9 +250,7 @@ class BaseGuild(ClientBound):
         """
         params = {"limit": str(limit), "after": "0" if after is None else str(after.id)}
         route = t"/guilds/{self.id}/members"
-        return await self._stored(
-            route, GuildMember, StateCache.store_members, Member, self.id, params=params, reuse_response=reuse_response
-        )
+        return await self._stored(route, Member, self.id, params=params, reuse_response=reuse_response)
 
     async def all_members(
         self,
@@ -299,9 +287,7 @@ class BaseGuild(ClientBound):
 
         Stores the answer in the client's gateway :class:`~wd_discord.cache.StateCache`.
         """
-        return await self._stored(
-            t"/guilds/{self.id}/roles", RoleModel, StateCache.store_roles, Role, self.id, reuse_response=reuse_response
-        )
+        return await self._stored(t"/guilds/{self.id}/roles", Role, self.id, reuse_response=reuse_response)
 
     def scheduled_event(self, event_id: SnowflakeLike) -> PartialScheduledEvent:
         """Return a handle on the scheduled event ``event_id`` of this guild, without fetching it."""
@@ -334,9 +320,7 @@ class BaseGuild(ClientBound):
 
         Stores the answer in the client's gateway :class:`~wd_discord.cache.StateCache`.
         """
-        return await self._stored(
-            t"/guilds/{self.id}/emojis", EmojiModel, StateCache.store_emojis, Emoji, self.id, reuse_response=reuse_response
-        )
+        return await self._stored(t"/guilds/{self.id}/emojis", Emoji, self.id, reuse_response=reuse_response)
 
     async def fetch_emoji(self, emoji_id: SnowflakeLike, *, reuse_response: bool = False) -> Emoji | NetworkError:
         """GET /guilds/{guild_id}/emojis/{emoji_id}.
@@ -351,9 +335,7 @@ class BaseGuild(ClientBound):
 
         Stores the answer in the client's gateway :class:`~wd_discord.cache.StateCache`.
         """
-        return await self._stored(
-            t"/guilds/{self.id}/stickers", StickerModel, StateCache.store_stickers, Sticker, reuse_response=reuse_response
-        )
+        return await self._stored(t"/guilds/{self.id}/stickers", Sticker, reuse_response=reuse_response)
 
     async def fetch_invites(self, *, reuse_response: bool = False) -> Generator[Invite] | NetworkError:
         """GET /guilds/{guild_id}/invites - every open invite to the guild; needs MANAGE_GUILD.

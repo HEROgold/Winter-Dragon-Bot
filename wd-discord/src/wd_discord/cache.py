@@ -16,6 +16,7 @@ from wd_discord.resources.guild import Emoji, GuildMember, Role, Sticker
 from wd_discord.snowflake import Snowflake
 lazy from wd_discord.gateway.connection import ALL_MEMBERS_NONCE
 lazy from wd_discord.gateway.events import EventName
+lazy from wd_discord.resources.channel.channel import Channel
 
 
 if TYPE_CHECKING:
@@ -24,7 +25,6 @@ if TYPE_CHECKING:
     from wd_discord.gateway import events as wire
     from wd_discord.gateway.presence import Presence
     from wd_discord.models import DiscordModel
-    from wd_discord.resources.channel.channel import Channel
     from wd_discord.resources.guild import Guild
     from wd_discord.resources.user import User
     from wd_discord.resources.voice import VoiceState
@@ -139,6 +139,26 @@ class StateCache:
         state = self.guilds.get(guild_id)
         if state is not None:
             state.members.update((member.user.id, member) for member in members if member.user is not None)
+
+    def store_all[M: DiscordModel](self, guild_id: Snowflake, model_type: type[M], models: Iterable[M]) -> None:
+        """Take a fetched list of ``model_type`` as the latest of that kind for a known guild.
+
+        ``model_type`` picks the ``store_*`` method, so an empty answer still reaches it: channels, roles, emojis and
+        stickers are replaced, members are merged (:meth:`store_members`). Any other model type raises ``KeyError``.
+        """
+        self._list_writers()[model_type](self, guild_id, models)
+
+    @classmethod
+    @cache
+    def _list_writers(cls) -> Mapping[type[DiscordModel], Callable[..., None]]:
+        """Return the ``store_*`` method for each model a guild's list endpoint answers with."""
+        return {
+            Channel: cls.store_channels,
+            Role: cls.store_roles,
+            Emoji: cls.store_emojis,
+            Sticker: cls.store_stickers,
+            GuildMember: cls.store_members,
+        }
 
     # --- Applying gateway events -----------------------------------------------------
 

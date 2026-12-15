@@ -89,6 +89,7 @@ Every guild, channel and the bot's own user, as the gateway last described them.
 - `store_emojis(guild_id: Snowflake, emojis: Iterable[Emoji]) -> None` — Take ``emojis`` as every custom emoji of a known guild.
 - `store_stickers(guild_id: Snowflake, stickers: Iterable[Sticker]) -> None` — Take ``stickers`` as every sticker of a known guild.
 - `store_members(guild_id: Snowflake, members: Iterable[GuildMember]) -> None` — Add or replace ``members`` of a known guild; the others stay as they were.
+- `store_all[M: DiscordModel](guild_id: Snowflake, model_type: type[M], models: Iterable[M]) -> None` — Take a fetched list of ``model_type`` as the latest of that kind for a known guild.
 - `apply(model: DiscordModel) -> DiscordModel | None` — Bring the cache up to date with a parsed dispatch ``model``.
 
 ## `wd_discord.client` — `wd-discord/src/wd_discord/client.py`
