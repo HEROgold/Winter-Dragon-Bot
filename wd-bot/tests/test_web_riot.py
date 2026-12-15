@@ -17,7 +17,15 @@ from wd_discord.snowflake import Snowflake
 from wd_discord.testing import RecordingClient, user_json
 
 from winter_dragon.cogs import import_cogs
-from winter_dragon.cogs.riot.linking import IconChallenge, LinkedAccount, ProvenBy, icon_name, link, linked_accounts
+from winter_dragon.cogs.riot.linking import (
+    IconChallenge,
+    LinkedAccount,
+    LinkingSettings,
+    ProvenBy,
+    icon_name,
+    link,
+    linked_accounts,
+)
 from winter_dragon.cogs.riot.routing import Platform, RiotId
 from winter_dragon.cogs.riot.testing import FakeRiotClient
 from winter_dragon.web import auth
@@ -36,6 +44,12 @@ USER = User.model_validate(user_json(id=str(MEMBER_ID), username="frostbyte", gl
 PUUID = "a" * 78
 CSRF = re.compile(r'name="csrf_token" value="([^"]+)"')
 PAGE = "/profile/riot"
+
+
+@pytest.fixture(autouse=True)
+def ten_minute_challenges(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pin the challenge window these tests count with, whatever the local ``cogs.ini`` holds."""
+    monkeypatch.setattr(LinkingSettings, "challenge_minutes", 10)
 
 
 @pytest.fixture
