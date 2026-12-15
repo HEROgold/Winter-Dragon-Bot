@@ -71,7 +71,7 @@ def link(engine: Engine, user_id: int, platform: Platform = Platform.EUW1, name:
 def enable(engine: Engine, **changes: object) -> None:
     """Turn registration on for the test guild, with its Clash channel set, and apply ``changes`` to its settings."""
     with Session(engine) as session:
-        change_settings(session, Snowflake(GUILD), posting=Posting.REGISTRATION, channel_id=CHANNEL, **changes)
+        change_settings(session, Snowflake(GUILD), **{"posting": Posting.REGISTRATION, "channel_id": CHANNEL} | changes)
         session.commit()
 
 

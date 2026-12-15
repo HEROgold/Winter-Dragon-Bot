@@ -19,7 +19,17 @@ lazy from wd_discord import (
     ModalSubmitInteraction,
     is_network_error,
 )
-lazy from wd_discord.components import ActionRow, Button, ButtonStyle, Label, Modal, TextInput, TextInputStyle
+lazy from wd_discord.components import (
+    ActionRow,
+    Button,
+    ButtonStyle,
+    Label,
+    Modal,
+    SelectOption,
+    StringSelect,
+    TextInput,
+    TextInputStyle,
+)
 lazy from wd_discord.interactions import InteractionContextType
 lazy from wd_discord.permissions import Permissions
 lazy from wd_errors import Refused
@@ -38,8 +48,12 @@ lazy from winter_dragon.config import Settings
 lazy from winter_dragon.notify import Listener
 lazy from winter_dragon.ui import Tone, block, card
 
+lazy from .announce import Announcer
 lazy from .cards import Setting, SetupControls, picker, setup_panel
 lazy from .link_notices import LinkCommand, NoticeSettings, linked_card
+lazy from .presence import ClashPresence
+lazy from .registrar import Registrar
+lazy from .registration_cog import ClashRegistrations
 lazy from .schedule import next_day
 lazy from .settings import (
     DEFAULT_NAMING_PATTERN,
@@ -62,6 +76,7 @@ if TYPE_CHECKING:
     lazy from wd_discord import AnyInteraction
     lazy from wd_discord.snowflake import Snowflake
 
+    lazy from .schedule import Clash as ClashEvent
     lazy from .settings import GuildClashSettings
 
 
@@ -88,6 +103,8 @@ HOURS_INPUT = "hours"
 """The ``custom_id`` of the confirmation deadline's text input."""
 PATTERN_INPUT = "pattern"
 """The ``custom_id`` of the naming pattern's text input."""
+MAX_REPOST_OPTIONS = 25
+"""The most options Discord shows in one menu."""
 BANNER_INPUT = "banner"
 """The ``custom_id`` of the banner address's text input."""
 
@@ -128,7 +145,12 @@ class Clash(NeedsRiot, GroupCog, name="clash", description="League of Legends Cl
     @property
     def controls(self) -> SetupControls:
         """The handlers behind the setup panel's buttons and menus."""
-        return SetupControls(change=self.change_button, pick=self.pick_menu, back=self.back_button)
+        return SetupControls(
+            change=self.change_button,
+            pick=self.pick_menu,
+            back=self.back_button,
+            repost=self.repost_button,
+        )
 
     @Cog.command(name="link", description="Link your Riot account on the dashboard")
     async def link(self, interaction: CommandInteraction) -> None:
@@ -327,6 +349,48 @@ class Clash(NeedsRiot, GroupCog, name="clash", description="League of Legends Cl
         """Show the panel again, leaving the picker."""
         guild_id = _manager(interaction)
         await self._store_and_show(interaction, guild_id, {})
+
+    @property
+    def presence(self) -> ClashPresence:
+        """What sends a Clash's message again."""
+        return ClashPresence(self.bot.client, self.bind, Announcer(self.bot.client, self.bind))
+
+    @Cog.component("clash-repost")
+    async def repost_button(self, interaction: ComponentInteraction) -> None:
+        """Send the guild's posted Clash again, asking which when there are several."""
+        guild_id = _manager(interaction)
+        clashes = self.presence.repostable(guild_id, utc_now())
+        if len(clashes) == 1:
+            await self._repost(interaction, guild_id, clashes[0])
+            return
+        options = [
+            SelectOption(
+                label=f"{clash.title} ({clash.platform.label})"[:100],
+                value=str(clash.first.id),
+                description=f"Starts {clash.first.starts_at:%a %d %b %H:%M} UTC",
+            )
+            for clash in clashes[:MAX_REPOST_OPTIONS]
+        ]
+        menu = StringSelect(custom_id=self.repost_pick.custom_id(), options=options, placeholder="Choose a Clash")
+        await interaction.respond("Which Clash do you repost?", components=[ActionRow(components=[menu])], ephemeral=True)
+
+    @Cog.component("clash-repost-pick")
+    async def repost_pick(self, interaction: ComponentInteraction) -> None:
+        """Send the picked Clash again."""
+        guild_id = _manager(interaction)
+        clashes = self.presence.repostable(guild_id, utc_now())
+        picked = next((clash for clash in clashes if [str(clash.first.id)] == list(interaction.values)), None)
+        if picked is None:
+            msg = "That Clash is over or gone."
+            raise Refused(msg)
+        await self._repost(interaction, guild_id, picked)
+
+    async def _repost(self, interaction: ComponentInteraction, guild_id: Snowflake, clash: ClashEvent) -> None:
+        """Send ``clash`` again and tell who asked; several requests to Discord can outlast the time a click allows."""
+        await interaction.defer(ephemeral=True)
+        registrar = Registrar(self.bot.client, self.bind, ClashRegistrations.board_controls())
+        told = await self.presence.repost(registrar, guild_id, clash, utc_now())
+        await interaction.respond(told, ephemeral=True)
 
     @Cog.modal("clash-form")
     async def form_submit(self, interaction: ModalSubmitInteraction, setting: str) -> None:

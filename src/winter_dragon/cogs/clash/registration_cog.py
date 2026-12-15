@@ -6,7 +6,10 @@ lazy from typing import TYPE_CHECKING
 lazy from sqlmodel import Session
 lazy from wd_bot.cogs import Cog
 lazy from wd_db.extension.lifecycle import alive_by_id
-lazy from wd_discord import ComponentInteraction  # noqa: TC002 - wd_bot reads the handler's interaction type at runtime
+lazy from wd_discord import (
+    ComponentInteraction,
+    EventName,
+)
 lazy from wd_discord.components import ActionRow, Button, ButtonStyle, SelectOption, StringSelect
 lazy from wd_errors import Refused
 lazy from wd_types.clock import utc_now
@@ -16,12 +19,14 @@ lazy from winter_dragon.cogs.team.models import Team
 lazy from winter_dragon.ui import unpinged
 
 from .registrar import Registrar
+lazy from .announce import Announcer
 lazy from .board import BoardControls, ReviewControls, review_panel
 lazy from .cards import day_name
 lazy from .cog import is_organiser
 lazy from .joining import enter, join_team, leave_day
 lazy from .placement import approve, movable, open_entry_of, swap, take, waiting
 lazy from .pool import fill_open_spots, join_pool
+lazy from .presence import ClashPresence
 lazy from .registration import (
     TEAM_SIZE,
     ClashRegistration,
@@ -44,7 +49,7 @@ if TYPE_CHECKING:
     lazy from collections.abc import Sequence
     lazy from datetime import datetime
 
-    lazy from wd_discord import AnyInteraction
+    lazy from wd_discord import AnyInteraction, MessageDelete, MessageDeleteBulk
     lazy from wd_discord.components import Container
     lazy from wd_discord.snowflake import Snowflake
 
@@ -135,6 +140,21 @@ class ClashRegistrations(NeedsRiot, Cog):
         """What posts and edits the boards."""
         return Registrar(self.bot.client, self.bind, self.controls)
 
+    @property
+    def presence(self) -> ClashPresence:
+        """What abandons the Clashes whose message was deleted."""
+        return ClashPresence(self.bot.client, self.bind, Announcer(self.bot.client, self.bind))
+
+    @Cog.listener(EventName.MESSAGE_DELETE)
+    async def on_message_delete(self, event: MessageDelete) -> None:
+        """Abandon the Clash whose message was deleted."""
+        await self.presence.messages_deleted({int(event.message.id)}, utc_now())
+
+    @Cog.listener(EventName.MESSAGE_DELETE_BULK)
+    async def on_messages_delete(self, event: MessageDeleteBulk) -> None:
+        """Abandon the Clashes whose messages were deleted together with others."""
+        await self.presence.messages_deleted({int(message.id) for message in event.messages}, utc_now())
+
     @Cog.periodic(seconds=CHECK_MINUTES * 60)
     async def check_boards(self) -> None:
         """Post and update the boards of every guild that uses Clash."""
@@ -145,6 +165,7 @@ class ClashRegistrations(NeedsRiot, Cog):
         with Session(self.bind) as session:
             guilds = guilds_using_clash(session, now)
         for guild_id in guilds:
+            await self.presence.check(guild_id, now)
             platforms = await guild_platforms(self.bot.client, self.bind, guild_id)
             await self.registrar.run(guild_id, platforms, now)
 

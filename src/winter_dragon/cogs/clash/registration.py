@@ -24,7 +24,7 @@ lazy from winter_dragon.cogs.team.models import Team, TeamKind
 lazy from winter_dragon.cogs.team.service import teams_of
 lazy from winter_dragon.data_categories import DataCategory
 
-lazy from .schedule import ClashPost, clash_of
+lazy from .schedule import ClashPost, clash_of, stored_post
 lazy from .settings import GuildClashSettings, Posting
 
 
@@ -66,6 +66,8 @@ class ClashRegistration(LifecycleModel, table=True):
     """A digest of what the board shows, so it is only edited when that changes."""
     takes_answers: bool = True
     """Whether members register on the board; set when it's posted, so a changed setting leaves this Clash alone."""
+    abandoned: bool = False
+    """Whether someone deleted the board: nothing is decided or counted until it is reposted, and its answers are kept."""
 
 
 class ClashEntry(LifecycleModel, table=True):
@@ -127,7 +129,7 @@ def guilds_using_clash(session: Session, now: datetime) -> list[Snowflake]:
     wanted = (col(GuildClashSettings.posting) != Posting.OFF) | col(GuildClashSettings.tracking_enabled)
     guilds = {row.id for row in session.exec(alive(GuildClashSettings).where(wanted))}
     for posted in (*session.exec(alive(ClashPost)), *session.exec(alive(ClashRegistration))):
-        if posted.guild_id in guilds:
+        if posted.abandoned or posted.guild_id in guilds:
             continue
         clash = clash_of(session, posted.first_day_id)
         if clash is not None and clash.ends_at > now:
@@ -135,13 +137,26 @@ def guilds_using_clash(session: Session, now: datetime) -> list[Snowflake]:
     return [Snowflake(guild_id) for guild_id in sorted(guilds)]
 
 
-def registration_of(session: Session, guild_id: Snowflake, clash: Clash) -> ClashRegistration | None:
-    """Return the guild's registration for ``clash``, if it has one."""
+def stored_registration(session: Session, guild_id: Snowflake, clash: Clash) -> ClashRegistration | None:
+    """Return the guild's registration for ``clash``, abandoned or not, if it has one."""
     mine = alive(ClashRegistration).where(
         ClashRegistration.guild_id == int(guild_id),
         ClashRegistration.first_day_id == clash.first.id,
     )
     return session.exec(mine).first()
+
+
+def registration_of(session: Session, guild_id: Snowflake, clash: Clash) -> ClashRegistration | None:
+    """Return the guild's registration for ``clash``, if it has one that isn't abandoned."""
+    registration = stored_registration(session, guild_id, clash)
+    return None if registration is None or registration.abandoned else registration
+
+
+def is_abandoned(session: Session, guild_id: Snowflake, clash: Clash) -> bool:
+    """Whether the guild deleted every message it had about ``clash``, so the bot leaves the Clash alone."""
+    had = (stored_registration(session, guild_id, clash), stored_post(session, guild_id, clash))
+    posted = [each for each in had if each is not None]
+    return bool(posted) and all(each.abandoned for each in posted)
 
 
 def deadline_of(day: ClashDay, settings: GuildClashSettings) -> datetime:

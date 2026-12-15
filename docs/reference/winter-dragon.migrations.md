@@ -293,6 +293,13 @@ feat(clash): giving up a spot.
 - `upgrade() -> None` — Add captains who gave up their spot, and whether a captain was asked to.
 - `downgrade() -> None` — Drop both.
 
+## `winter_dragon.migrations.versions.2026_12_16_774d10366611_feat_clash_abandoned_clashes` — `src/winter_dragon/migrations/versions/2026_12_16_774d10366611_feat_clash_abandoned_clashes.py`
+feat(clash): abandoned Clashes.
+
+- module names: revision: str, down_revision: str | None, branch_labels: str | None, depends_on: str | None, TABLES
+- `upgrade() -> None` — Add whether a Clash's message was deleted; those stored before were not.
+- `downgrade() -> None` — Drop whether a Clash's message was deleted.
+
 ## `winter_dragon.migrations.versions.2026_12_16_929779b3f33a_feat_clash_short_drawn_teams_and_` — `src/winter_dragon/migrations/versions/2026_12_16_929779b3f33a_feat_clash_short_drawn_teams_and_.py`
 feat(clash): short drawn teams and members left over.
 

@@ -145,6 +145,9 @@ Posts a guild's Clashes and makes their Discord events, edits them as days chang
 Announces Clashes in guilds: one post per Clash in the guild's Clash channel, and one Discord event per day.
 
 - `async announce(guild_id: Snowflake, platforms: Collection[Platform], now: datetime) -> None` — Post each Clash the guild's platforms have and make an event for each of its days, as of ``now``.
+- `async announce_clash(guild_id: Snowflake, settings: GuildClashSettings, clash: Clash, now: datetime, *, show_region: bool, relink: bool=False) -> None` — Post ``clash`` and make an event for each of its days, as of ``now``; an abandoned Clash is left alone.
+- `async remove_events(guild_id: Snowflake, clash: Clash) -> None` — Delete the guild's events of ``clash``; one Discord won't delete is kept, for a next try.
+- `async send(guild_id: Snowflake, settings: GuildClashSettings, clash: Clash, *, show_region: bool) -> str | None` — Send a new post of ``clash`` and remember it in place of an earlier one.
 
 ## `winter_dragon.cogs.clash.board` — `src/winter_dragon/cogs/clash/board.py`
 The registration board: one message per Clash listing each day's teams, who confirmed, and the buttons to answer.
@@ -244,12 +247,13 @@ One setting of the setup panel; it's part of its Change button's custom ID.
 ### `@dataclass class SetupControls`
 The handlers behind the setup panel's buttons and menus.
 
-- fields: change: ComponentHandler, pick: ComponentHandler, back: ComponentHandler
+- fields: change: ComponentHandler, pick: ComponentHandler, back: ComponentHandler, repost: ComponentHandler
 
 ## `winter_dragon.cogs.clash.cog` — `src/winter_dragon/cogs/clash/cog.py`
 The /clash command group: linking Riot accounts, and the settings panel a guild's Clash is run from.
 
-- module names: YOUR_DATA_PAGE, LINK_MESSAGE, PICKED_COLUMNS, FORM_SETTINGS, HOURS_INPUT, PATTERN_INPUT, BANNER_INPUT
+- module names: YOUR_DATA_PAGE, LINK_MESSAGE, PICKED_COLUMNS, FORM_SETTINGS, HOURS_INPUT, PATTERN_INPUT,
+  MAX_REPOST_OPTIONS, BANNER_INPUT
 - `is_organiser(interaction: AnyInteraction, settings: GuildClashSettings) -> bool` — Whether the member behind ``interaction`` organises Clash: they may manage the server, or hold the organiser role.
 
 ### `class Clash(NeedsRiot, GroupCog, name='clash', description='League of Legends Clash')`
@@ -267,6 +271,9 @@ Cog for League of Legends Clash.
 - `@Cog.component async change_button(interaction: ComponentInteraction, setting: str) -> None` — Flip a toggle, or open the menu or form that changes the setting the clicked button names.
 - `@Cog.component async pick_menu(interaction: ComponentInteraction, setting: str) -> None` — Store the channel, role or strategy chosen from a picker, and show the panel again.
 - `@Cog.component async back_button(interaction: ComponentInteraction) -> None` — Show the panel again, leaving the picker.
+- `@property presence -> ClashPresence` — What sends a Clash's message again.
+- `@Cog.component async repost_button(interaction: ComponentInteraction) -> None` — Send the guild's posted Clash again, asking which when there are several.
+- `@Cog.component async repost_pick(interaction: ComponentInteraction) -> None` — Send the picked Clash again.
 - `@Cog.modal async form_submit(interaction: ModalSubmitInteraction, setting: str) -> None` — Store the deadline, or the naming pattern and banner, a form was submitted with, and show the panel again.
 
 ## `winter_dragon.cogs.clash.joining` — `src/winter_dragon/cogs/clash/joining.py`
@@ -426,6 +433,22 @@ A bench member who got a spot that opened in a team.
 
 - fields: listed: Listed, user_id: int
 
+## `winter_dragon.cogs.clash.presence` — `src/winter_dragon/cogs/clash/presence.py`
+Whether a Clash's message is still in Discord: a Clash whose message was deleted is abandoned, until it is reposted.
+
+- module names: REASON
+- `posted_clashes(session: Session, guild_id: Snowflake, now: datetime) -> list[Clash]` — Return the Clashes the guild has or had a message about and that aren't over at ``now``, earliest first.
+- `abandon(session: Session, message_ids: Collection[int], now: datetime) -> list[tuple[Snowflake, Clash]]` — Mark what was posted as ``message_ids`` abandoned; return the Clashes that stopped, each with its guild.
+
+### `@dataclass class ClashPresence(LoggerMixin)`
+Abandons the Clashes whose message was deleted, and posts them again when asked.
+
+- fields: client: Client, bind: Engine | Connection, announcer: Announcer
+- `async check(guild_id: Snowflake, now: datetime) -> None` — Abandon each of the guild's Clashes whose message is gone, as one deleted while the bot was offline is.
+- `async messages_deleted(message_ids: Collection[int], now: datetime) -> None` — Abandon the Clashes that aren't over yet and whose message is among ``message_ids``.
+- `repostable(guild_id: Snowflake, now: datetime) -> list[Clash]` — Return the Clashes the guild can repost: those it had a message about that aren't over or cancelled.
+- `async repost(registrar: Registrar, guild_id: Snowflake, clash: Clash, now: datetime) -> str` — Send the message of ``clash`` again, with the guild's settings of now, and remove the earlier one.
+
 ## `winter_dragon.cogs.clash.registrar` — `src/winter_dragon/cogs/clash/registrar.py`
 Posts a guild's registration boards, edits them as entries change, and applies the confirmation deadline.
 
@@ -434,6 +457,7 @@ Keeps a guild's registration boards: one message per Clash, posted once and edit
 
 - `async run(guild_id: Snowflake, platforms: Collection[Platform], now: datetime) -> None` — Post a board for each new Clash of a guild that wants one, apply deadlines, and edit changed boards.
 - `day_listing(session: Session, registration: ClashRegistration | None, day: ClashDay) -> DayListing` — Return what the board shows for ``day``: its entries, pool or bench, and who plays on which account.
+- `async send(guild_id: Snowflake, settings: GuildClashSettings, clash: Clash, now: datetime, *, show_region: bool | None=None) -> bool` — Send the board of ``clash`` to the guild's Clash channel and remember it in place of an earlier one.
 - `async refresh(guild_id: Snowflake, clash: Clash, now: datetime, *, show_region: bool | None=None) -> None` — Edit the guild's board of ``clash`` when what it shows changed; a Clash without a board is left alone.
 
 ## `winter_dragon.cogs.clash.registration` — `src/winter_dragon/cogs/clash/registration.py`
@@ -441,7 +465,9 @@ Clash registration: the teams a guild enters into each Clash day, and which of t
 
 - module names: TEAM_SIZE
 - `guilds_using_clash(session: Session, now: datetime) -> list[Snowflake]` — Return the guilds to look after: those that post or track Clashes, and those with a message of one not yet over.
-- `registration_of(session: Session, guild_id: Snowflake, clash: Clash) -> ClashRegistration | None` — Return the guild's registration for ``clash``, if it has one.
+- `stored_registration(session: Session, guild_id: Snowflake, clash: Clash) -> ClashRegistration | None` — Return the guild's registration for ``clash``, abandoned or not, if it has one.
+- `registration_of(session: Session, guild_id: Snowflake, clash: Clash) -> ClashRegistration | None` — Return the guild's registration for ``clash``, if it has one that isn't abandoned.
+- `is_abandoned(session: Session, guild_id: Snowflake, clash: Clash) -> bool` — Whether the guild deleted every message it had about ``clash``, so the bot leaves the Clash alone.
 - `deadline_of(day: ClashDay, settings: GuildClashSettings) -> datetime` — Return when members must have answered for ``day``: the set hours before lock-in opens, else when it opens.
 - `players_of(session: Session, entry: ClashEntry) -> list[ClashEntryPlayer]` — Return the members listed in ``entry``, in the order they were listed.
 - `listed_on(session: Session, registration: ClashRegistration, day: ClashDay) -> list[Listed]` — Return the entries of ``registration`` on ``day``, oldest first, each with its team and listed members.
@@ -464,7 +490,7 @@ What a listed member answered for one Clash day.
 A guild's registration for one Clash: the board it posted, edited as entries change.
 
 - fields: ownership: ClassVar[Ownership], natural_key: ClassVar[tuple[str, ...]], guild_id: int, first_day_id: int,
-  channel_id: int, message_id: int, signature: str, takes_answers: bool
+  channel_id: int, message_id: int, signature: str, takes_answers: bool, abandoned: bool
 
 ### `class ClashEntry(LifecycleModel, table=True)`
 A lasting team entered into one Clash day of a registration.
@@ -508,6 +534,9 @@ The registration boards of the guilds that use Clash.
 - `@property controls -> BoardControls` — The handlers behind the board's buttons.
 - `@property review_controls -> ReviewControls` — The handlers behind an organiser's approval panel.
 - `@property registrar -> Registrar` — What posts and edits the boards.
+- `@property presence -> ClashPresence` — What abandons the Clashes whose message was deleted.
+- `@Cog.listener async on_message_delete(event: MessageDelete) -> None` — Abandon the Clash whose message was deleted.
+- `@Cog.listener async on_messages_delete(event: MessageDeleteBulk) -> None` — Abandon the Clashes whose messages were deleted together with others.
 - `@Cog.periodic async check_boards() -> None` — Post and update the boards of every guild that uses Clash.
 - `async check(now: datetime) -> None` — Run one check as of ``now``.
 - `@Cog.component async join_button(interaction: ComponentInteraction, day_id: str) -> None` — Confirm a member for the day: in the team that lists them, in one they pick, or in any team.
@@ -552,7 +581,8 @@ The Clash schedule: the Clash days Riot lists, and what a guild posts and makes 
 - `open_clashes(session: Session, platforms: Iterable[Platform], now: datetime) -> list[Clash]` — Return the Clashes stored on ``platforms`` that aren't over at ``now``, earliest first.
 - `next_day(session: Session, now: datetime) -> ClashDay | None` — Return the next Clash day that starts after ``now`` and isn't cancelled, on any platform.
 - `digest(text: str) -> str` — Return a short digest of ``text``, to tell when what a post shows changed.
-- `post_of(session: Session, guild_id: Snowflake, clash: Clash) -> ClashPost | None` — Return the guild's post of ``clash``, if it has one.
+- `stored_post(session: Session, guild_id: Snowflake, clash: Clash) -> ClashPost | None` — Return the guild's post of ``clash``, abandoned or not, if it has one.
+- `post_of(session: Session, guild_id: Snowflake, clash: Clash) -> ClashPost | None` — Return the guild's post of ``clash``, if it has one that isn't abandoned.
 - `event_of(session: Session, guild_id: Snowflake, day: ClashDay) -> ScheduledEventLink | None` — Return the guild's link to the Discord event of ``day``, if it made one.
 - `async guild_member_accounts(client: Client, bind: Engine | Connection, guild_id: Snowflake) -> list[LinkedAccount]` — Return the linked accounts of the guild's members; a member who left brings none.
 - `async guild_platforms(client: Client, bind: Engine | Connection, guild_id: Snowflake) -> set[Platform]` — Return the platforms the linked accounts of the guild's members play on; a member who left brings none.
@@ -578,7 +608,7 @@ When the bot last read a platform's Clashes from Riot; shared data, owned by no 
 A guild's message announcing one Clash, edited as its days change.
 
 - fields: ownership: ClassVar[Ownership], natural_key: ClassVar[tuple[str, ...]], guild_id: int, first_day_id: int,
-  channel_id: int, message_id: int, signature: str
+  channel_id: int, message_id: int, signature: str, abandoned: bool
 
 ### `class ScheduledEventLink(LifecycleModel, table=True)`
 The Discord scheduled event a guild made for one Clash day.
