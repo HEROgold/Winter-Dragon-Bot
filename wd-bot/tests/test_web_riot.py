@@ -2,6 +2,7 @@
 
 import re
 from datetime import UTC, datetime, timedelta
+from html import escape
 from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urlsplit
 
@@ -16,7 +17,7 @@ from wd_discord.snowflake import Snowflake
 from wd_discord.testing import RecordingClient, user_json
 
 from winter_dragon.cogs import import_cogs
-from winter_dragon.cogs.riot.linking import IconChallenge, LinkedAccount, ProvenBy, linked_accounts
+from winter_dragon.cogs.riot.linking import IconChallenge, LinkedAccount, ProvenBy, icon_name, linked_accounts
 from winter_dragon.cogs.riot.routing import Platform, RiotId
 from winter_dragon.cogs.riot.testing import FakeRiotClient
 from winter_dragon.web import auth
@@ -260,7 +261,7 @@ def test_an_icon_challenge_links_the_account(member: TestClient, bind: Engine, r
     member.post(f"{PAGE}/challenge", data={"csrf_token": _csrf(member), "riot_id": "frost#euw"})
     challenge = _challenge(bind)
     page = member.get(PAGE).text
-    assert f"set your profile icon to icon {challenge.icon_id}" in page
+    assert f"set your profile icon to {escape(icon_name(challenge.icon_id))}" in page
 
     riot.set_icon(PUUID, challenge.icon_id)
     member.post(f"{PAGE}/challenge/{challenge.id}/check", data={"csrf_token": _csrf(member)})
@@ -275,6 +276,7 @@ def test_a_failed_check_says_why(member: TestClient, bind: Engine) -> None:
     answer = member.post(f"{PAGE}/challenge/{challenge.id}/check", data={"csrf_token": _csrf(member)})
     assert answer.status_code == 422
     assert "still wears another icon" in answer.text
+    assert f"Set {escape(icon_name(challenge.icon_id))}" in answer.text
     assert _linked(bind) == []
 
 

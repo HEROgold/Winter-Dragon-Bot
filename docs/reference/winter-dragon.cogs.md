@@ -1078,7 +1078,8 @@ Deletes expired icon challenges for good, every :attr:`LinkingSettings.challenge
 ## `winter_dragon.cogs.riot.linking` — `src/winter_dragon/cogs/riot/linking.py`
 Linking a Riot account to a member, once they proved they own it.
 
-- module names: RIOT_CONNECTION, LINKING_PAGE
+- module names: RIOT_CONNECTION, LINKING_PAGE, STARTER_ICON_NAMES
+- `icon_name(icon_id: int) -> str` — Return the name the League client shows for the profile icon ``icon_id``, or ``icon <id>`` past the starter icons.
 - `async connected_accounts(riot: RiotApi, connections: Iterable[UserConnection]) -> list[ConnectedAccount]` — Return the League accounts behind the verified Riot connections among ``connections``, each once.
 - `linked_accounts(session: Session, user_id: int) -> Generator[LinkedAccount]` — Yield the member ``user_id``'s linked accounts, by Riot ID.
 - `is_linked(session: Session, user_id: int, puuid: Puuid) -> bool` — Whether the member ``user_id`` linked the account ``puuid``.

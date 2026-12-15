@@ -315,6 +315,7 @@ One open icon challenge on the page, with its expiry in the visitor's zone.
 - fields: challenge: IconChallenge, zone: ZoneInfo
 - `@property expires -> datetime` — When the challenge expires, in the visitor's zone.
 - `@property icon_url -> str` — The picture of the icon to set, from Riot's Data Dragon.
+- `@property icon_name -> str` — The name the League client shows for the icon to set.
 
 ## `winter_dragon.web.profile_pages.steam` — `src/winter_dragon/web/profile_pages/steam.py`
 The Profile's Steam page: the sales Steam DMs told the member about, newest first, with a total.

@@ -18,6 +18,7 @@ from winter_dragon.cogs.riot.linking import (
     ProvenBy,
     check_challenge,
     connected_accounts,
+    icon_name,
     link,
     linked_accounts,
     purge_expired_challenges,
@@ -177,6 +178,14 @@ async def test_a_challenge_asks_for_another_starter_icon(bind: Engine, riot: Fak
         assert len(session.exec(select(IconChallenge)).all()) == 1
 
 
+@pytest.mark.parametrize(
+    ("icon_id", "name"),
+    [(0, "Blue Minion Bruiser Icon"), (5, "Blue Super Minion Icon"), (28, "Tibbers Icon"), (29, "icon 29")],
+)
+def test_a_starter_icon_goes_by_its_client_name(icon_id: int, name: str) -> None:
+    assert icon_name(icon_id) == name
+
+
 async def test_a_passed_challenge_links_the_account(bind: Engine, riot: FakeRiotClient) -> None:
     with Session(bind) as session:
         challenge = await start_challenge(session, riot, MEMBER, RiotId("Frost", "EUW"), NOW, random.Random(1))
@@ -220,7 +229,9 @@ async def test_someone_elses_challenge_is_refused(bind: Engine, riot: FakeRiotCl
 async def test_starting_again_replaces_the_open_challenge(bind: Engine, riot: FakeRiotClient) -> None:
     with Session(bind) as session:
         await start_challenge(session, riot, MEMBER, RiotId("Frost", "EUW"), NOW, random.Random(1))
-        later = await start_challenge(session, riot, MEMBER, RiotId("Frost", "EUW"), NOW + timedelta(minutes=5), random.Random(2))
+        later = await start_challenge(
+            session, riot, MEMBER, RiotId("Frost", "EUW"), NOW + timedelta(minutes=5), random.Random(2)
+        )
         session.commit()
         assert [row.id for row in session.exec(alive(IconChallenge))] == [later.id]
         assert later.expires_at == NOW + timedelta(minutes=15)

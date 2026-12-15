@@ -30,6 +30,7 @@ lazy from winter_dragon.cogs.riot.linking import (
     ProvenBy,
     check_challenge,
     connected_accounts,
+    icon_name,
     link,
     linked_accounts,
     open_challenges,
@@ -100,6 +101,11 @@ class ChallengeRow:
     def icon_url(self) -> str:
         """The picture of the icon to set, from Riot's Data Dragon."""
         return LinkingSettings.icon_url.format(icon=self.challenge.icon_id)
+
+    @property
+    def icon_name(self) -> str:
+        """The name the League client shows for the icon to set."""
+        return icon_name(self.challenge.icon_id)
 
 
 def _found(request: Request) -> list[ConnectedAccount]:
