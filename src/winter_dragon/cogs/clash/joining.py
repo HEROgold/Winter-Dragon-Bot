@@ -15,7 +15,7 @@ lazy from wd_errors import Refused
 lazy from winter_dragon.cogs.team.models import TeamKind
 lazy from winter_dragon.cogs.team.service import members_of, membership
 
-lazy from .pool import leave_pool, pool_member, pool_of
+lazy from .pool import forget_gave_up, leave_pool, pool_member, pool_of
 lazy from .registration import (
     ClashEntry,
     ClashEntryPlayer,
@@ -143,6 +143,7 @@ def join_team(  # noqa: PLR0913 - who joins which team on which day with which a
     if player is None:
         player = _list(session, _entry_for(session, registration, day, team), account.user_id)
     confirm(session, player, day, account, settings, now)
+    forget_gave_up(session, registration, day, account.user_id)
     _take_from_pool(session, registration, day, account.user_id)
 
 

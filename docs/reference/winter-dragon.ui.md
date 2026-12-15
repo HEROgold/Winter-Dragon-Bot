@@ -7,7 +7,7 @@ Public names only — open the file when you need a body. Index: [API reference]
 
 ## `winter_dragon.ui` — `src/winter_dragon/ui/__init__.py`
 
-- exports: ChangedEmbed, CreatedEmbed, DeletedEmbed, Mark, Tone, block, card, mentions, steps
+- exports: ChangedEmbed, CreatedEmbed, DeletedEmbed, Mark, Tone, block, card, mentions, steps, unpinged
 
 ## `winter_dragon.ui.cards` — `src/winter_dragon/ui/cards.py`
 Components v2 cards: one colored container per message, and the marks that steps and winners share.
@@ -49,3 +49,4 @@ Confirms that something was deleted, in ``Settings.deleted_color``.
 Text the bot's messages share.
 
 - `mentions(user_ids: Iterable[Snowflake]) -> str` — Return the users as mentions, or a dash for nobody; cut to fit an embed field.
+- `unpinged(name: str) -> str` — Return ``name``, which a member chose, so that it mentions nobody: a zero-width space follows each ``@``.

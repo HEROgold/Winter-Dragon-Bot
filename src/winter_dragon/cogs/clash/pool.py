@@ -70,7 +70,18 @@ class ClashDraw(LifecycleModel, table=True):
     """Whether the placement stands; ``False`` while an organiser still has to approve a proposal."""
 
 
-DataCategory("Clash pool", (ClashPoolMember,))
+class ClashGaveUp(LifecycleModel, table=True):
+    """A captain who gave up their spot on a Clash day to someone who sat out longer; it counts as sitting the day out."""
+
+    ownership: ClassVar[Ownership] = Ownership(member="user_id", through=Through("registration_id", ClashRegistration))
+    natural_key: ClassVar[tuple[str, ...]] = ("registration_id", "day_id", "user_id")
+
+    registration_id: int = Field(foreign_key="clashregistration.id", index=True)
+    day_id: int = Field(foreign_key="clashday.id", index=True)
+    user_id: int = Field(sa_type=BigInteger, index=True)
+
+
+DataCategory("Clash pool", (ClashPoolMember, ClashGaveUp))
 
 
 @dataclass(frozen=True)
@@ -142,6 +153,18 @@ def join_pool(  # noqa: PLR0913 - who joins which day of the registration with w
         ClashPoolMember(registration_id=registration.id or 0, day_id=day.id or 0, user_id=user_id, account_id=account_id),
         lambda row: setattr(row, "account_id", account_id),
     )
+    forget_gave_up(session, registration, day, user_id)
+
+
+def forget_gave_up(session: Session, registration: ClashRegistration, day: ClashDay, user_id: int) -> None:
+    """Drop that ``user_id`` gave up their spot on ``day``, as they play after all."""
+    given = alive(ClashGaveUp).where(
+        ClashGaveUp.registration_id == registration.id,
+        ClashGaveUp.day_id == day.id,
+        ClashGaveUp.user_id == user_id,
+    )
+    for row in session.exec(given):
+        soft_delete(session, row)
 
 
 def leave_pool(session: Session, member: ClashPoolMember) -> None:
@@ -153,11 +176,12 @@ def bench_count(session: Session, user_id: int, before: datetime) -> int:
     """Return how many Clash weeks before ``before`` the member sat on the bench since they last played.
 
     A week counts when a drawn day had the member in its pool and gave them no place, or placed them in a drawn team short
-    of five that didn't play together; see :func:`sat_out_together`. Playing in any team resets the count, so the newest
-    weeks are read first and the count stops at the first one the member played.
+    of five that didn't play together; see :func:`sat_out_together`. So does a week they gave up their
+    spot. Playing in any team resets the count, so the newest weeks are read first and the count stops at the first one
+    the member played.
     """
     played: set[int] = set()
-    benched: set[int] = set()
+    benched = {row.day_id for row in session.exec(alive(ClashGaveUp).where(ClashGaveUp.user_id == user_id))}
     for player in session.exec(
         alive(ClashEntryPlayer).where(
             ClashEntryPlayer.user_id == user_id,
@@ -199,22 +223,28 @@ def placed_user_ids(session: Session, registration: ClashRegistration, day: Clas
     return {player.user_id for listed in listed_on(session, registration, day) for player in listed.players}
 
 
-def _waited(session: Session, settings: GuildClashSettings, day: ClashDay, user_ids: Iterable[int]) -> dict[int, int]:
+def weeks_waited(session: Session, settings: GuildClashSettings, day: ClashDay, user_ids: Iterable[int]) -> dict[int, int]:
     """Return how many Clash weeks each of ``user_ids`` sat out before ``day``; empty when the guild has the bench rule off."""
     if not settings.rule_on(PlacementRule.BENCH_FIRST):
         return {}
     return {user_id: bench_count(session, user_id, day.starts_at) for user_id in user_ids}
 
 
-def by_priority(session: Session, each: Listed, day: ClashDay, settings: GuildClashSettings) -> list[ClashEntryPlayer]:
-    """Return the confirmed members of ``each`` in the order they get its five spots.
+def by_priority(
+    session: Session,
+    each: Listed,
+    players: Sequence[ClashEntryPlayer],
+    day: ClashDay,
+    settings: GuildClashSettings,
+) -> list[ClashEntryPlayer]:
+    """Return ``players``, members of ``each``, in the order they get its five spots.
 
     The captain is first. The others follow by the Clash weeks they sat out, with the bench rule on, and then by when they
-    confirmed.
+    confirmed; whoever didn't yet comes last.
     """
-    waited = _waited(session, settings, day, [player.user_id for player in each.confirmed])
+    waited = weeks_waited(session, settings, day, [player.user_id for player in players])
     return sorted(
-        each.confirmed,
+        players,
         key=lambda player: (
             player.user_id != each.team.captain_id,
             -waited.get(player.user_id, 0),
@@ -229,7 +259,7 @@ def choose_five(session: Session, registration: ClashRegistration, day: ClashDay
     """Move the members without a spot of every team with more than five to the pool; return whether there were any."""
     moved = False
     for each in listed_on(session, registration, day):
-        for player in by_priority(session, each, day, settings)[TEAM_SIZE:]:
+        for player in by_priority(session, each, each.confirmed, day, settings)[TEAM_SIZE:]:
             soft_delete(session, player)
             upsert(
                 session,
@@ -271,7 +301,7 @@ def fill_open_spots(
     confirmation = Confirmation.CONFIRMED if drawn.approved else Confirmation.PROPOSED
     placed = placed_user_ids(session, registration, day)
     bench = [member for member in pool_of(session, registration, day) if member.user_id not in placed]
-    waited = _waited(session, settings, day, [member.user_id for member in bench])
+    waited = weeks_waited(session, settings, day, [member.user_id for member in bench])
     bench.sort(key=lambda member: -waited.get(member.user_id, 0))
     filled: list[Filled] = []
     for each in listed_on(session, registration, day):
@@ -387,7 +417,7 @@ def _fit_for(
 ) -> _Fit:
     """Collect what the draw needs to prefer members, for the rules the guild has on."""
     users = {candidate.user_id for candidate in candidates} | {player.user_id for each in listed for player in each.players}
-    waited = _waited(session, settings, day, [candidate.user_id for candidate in candidates])
+    waited = weeks_waited(session, settings, day, [candidate.user_id for candidate in candidates])
     pairs = pair_totals(session, users) if settings.rule_on(PlacementRule.PAIR_RESULTS) else {}
     ranks = ranks_of(session, users) if settings.rule_on(PlacementRule.OFFICIAL_RANK) else {}
     return _Fit(waited, pairs, ranks)

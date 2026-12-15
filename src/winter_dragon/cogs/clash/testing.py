@@ -208,6 +208,11 @@ def seed_history(engine: Engine, user_id: int, *played: bool) -> None:
         session.commit()
 
 
+def thread_texts(client: RecordingClient) -> list[str]:
+    """Return what the bot wrote in the board's thread, oldest first."""
+    return [sent.json["content"] for sent in client.requests_to("POST", f"/channels/{BOARD_MESSAGE}/messages")]
+
+
 def menu_options(client: RecordingClient) -> dict[str, str]:
     """Return the options of the menu the bot last showed the member, label by value."""
     shown = client.interaction_responses()[-1]["data"].get("components", [])

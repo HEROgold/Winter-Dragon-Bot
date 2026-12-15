@@ -77,6 +77,8 @@ class ClashEntry(LifecycleModel, table=True):
     registration_id: int = Field(foreign_key="clashregistration.id", index=True)
     day_id: int = Field(foreign_key="clashday.id", index=True)
     team_id: int = Field(foreign_key="team.id", index=True)
+    captain_asked: bool = False
+    """Whether the captain was asked to give up their spot to members who sat out longer; they are asked once."""
     played_together: bool = False
     """Whether Riot showed every member of a drawn team in one game on one side, so a team short of five counts as played."""
 
