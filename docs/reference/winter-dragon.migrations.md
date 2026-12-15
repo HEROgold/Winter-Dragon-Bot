@@ -258,6 +258,13 @@ feat(riot): let bot owners trust typed Riot IDs for a while.
 - `upgrade() -> None` — Apply this revision.
 - `downgrade() -> None` — Undo this revision, except the enum value Postgres can't drop.
 
+## `winter_dragon.migrations.versions.2026_12_15_45e507ad3a3e_feat_clash_remember_when_a_member_` — `src/winter_dragon/migrations/versions/2026_12_15_45e507ad3a3e_feat_clash_remember_when_a_member_.py`
+feat(clash): remember when a member confirmed.
+
+- module names: revision: str, down_revision: str | None, branch_labels: str | None, depends_on: str | None
+- `upgrade() -> None` — Add the time of confirming; a member who confirmed before gets the time their row last changed.
+- `downgrade() -> None` — Drop the time of confirming.
+
 ## `winter_dragon.migrations.versions.2026_12_15_661f60fdbfda_feat_clash_one_setting_for_what_the_bot_` — `src/winter_dragon/migrations/versions/2026_12_15_661f60fdbfda_feat_clash_one_setting_for_what_the_bot_.py`
 feat(clash): one setting for what the bot posts.
 

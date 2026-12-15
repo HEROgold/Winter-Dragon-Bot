@@ -108,7 +108,7 @@ async def test_members_on_the_riot_team_are_marked_in_the_client(
 
     players = _players(engine)
     assert (players[CAPTAIN].in_client, players[SECOND].in_client) == (True, False)
-    assert "<@3> Waiting for an answer (in the client)" in board_text(clash_discord)
+    assert "<@3> plays Player#EUW (in the client)" in board_text(clash_discord)
 
     _on_riot_team(riot, "T1", DAY_ONE_RIOT_ID, {CAPTAIN: "Player", SECOND: "Second"})
     await tracking.check(NOW + timedelta(minutes=10))
@@ -176,7 +176,7 @@ async def test_a_lone_linked_member_on_a_riot_team_is_shown_only_when_they_joine
     riot = FakeRiotClient()
     _on_riot_team(riot, "T2", DAY_ONE_RIOT_ID, {10: "Pool10"})
     _on_riot_team(riot, "T3", DAY_ONE_RIOT_ID, {11: "Pool11"})
-    await click(registrations, ClashRegistrations.pool_button, make_component_interaction, 11, first)
+    await click(registrations, ClashRegistrations.join_button, make_component_interaction, 11, first)
 
     await _tracking(engine, clash_discord, riot).check(NOW)
 
@@ -198,7 +198,7 @@ async def test_the_reminder_names_captains_of_ready_and_short_teams_once(
     _members(engine, clash_discord)
     ready_team = make_team(engine, *ready_members)
     await entered(engine, registrations, make_component_interaction, first, CAPTAIN, SECOND)
-    await click(registrations, ClashRegistrations.enter_pick, make_component_interaction, 20, first, [str(ready_team)])
+    await click(registrations, ClashRegistrations.team_pick, make_component_interaction, 20, first, [str(ready_team)])
     riot = FakeRiotClient()
     _on_riot_team(riot, "R", DAY_ONE_RIOT_ID, {user: f"Ready{user}" for user in ready_members})
     _on_riot_team(riot, "S", DAY_ONE_RIOT_ID, {CAPTAIN: "Player", SECOND: "Second"})

@@ -135,11 +135,11 @@ A guild's preparation for one Clash day: the teams it enters, their members' con
 _Avoid_: Clash signup, Clash tournament
 
 **Confirmation**:
-A member's answer, for one Clash day, that they will or won't play for the tournament entry that lists them. No answer by the deadline counts as won't.
+A member's answer, for one Clash day, that they will play. A captain who enters a team confirms by doing so, and a member who joins by themselves confirms by joining. Leaving the day says they won't play, and so does no answer by the deadline.
 _Avoid_: Ready, check-in, RSVP
 
 **Clash pool**:
-The members who signed up alone for a Clash day, without a team.
+The members who joined a Clash day without picking a team, and are looking for one.
 _Avoid_: Solo queue, free agents, LFG
 
 **Bench**:

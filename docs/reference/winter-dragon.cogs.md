@@ -156,8 +156,8 @@ The registration board: one message per Clash listing each day's teams, who conf
 ### `@dataclass class BoardControls`
 The handlers behind the board's buttons; each carries the Clash day's ID.
 
-- fields: enter: ComponentHandler, pool: ComponentHandler, confirm: ComponentHandler, decline: ComponentHandler, leave:
-  ComponentHandler, take: ComponentHandler, review: ComponentHandler
+- fields: join: ComponentHandler, leave: ComponentHandler, team: ComponentHandler, take: ComponentHandler, review:
+  ComponentHandler
 
 ### `@dataclass class ReviewControls`
 The handlers behind an organiser's approval panel.
@@ -165,7 +165,7 @@ The handlers behind an organiser's approval panel.
 - fields: first: ComponentHandler, second: ComponentHandler, approve: ComponentHandler
 
 ### `@dataclass class DayListing`
-One Clash day of the board: its entries, and the Riot ID each confirmed member plays on.
+One Clash day of the board: its entries, and the Riot ID each member plays on.
 
 - fields: day: ClashDay, listed: Sequence[Listed], riot_ids: Mapping[int, str], pool: Sequence[int], drawn: bool,
   awaiting: bool, results: Sequence[str]
@@ -224,6 +224,8 @@ How many more accounts and teams one round may ask Riot about.
 The messages Clash shows: the setup panel and the pickers its Change buttons open.
 
 - `when(moment: datetime, settings: GuildClashSettings) -> str` — Return ``moment`` as the guild shows times: a Discord timestamp, or plain UTC text when it turned timestamps off.
+- `on_date(moment: datetime, settings: GuildClashSettings) -> str` — Return ``moment`` with its date like :func:`when`, without how far off it is.
+- `at_time(moment: datetime, settings: GuildClashSettings) -> str` — Return only the time of day of ``moment``, as the guild shows times.
 - `next_clash_line(day: ClashDay | None, settings: GuildClashSettings) -> str` — Return the line telling which Clash day the bot found next, or that it found none.
 - `setup_panel(settings: GuildClashSettings, controls: SetupControls, next_day: ClashDay | None=None) -> Container` — Return the setup panel: each setting with its value and a button to change it, and the next Clash found.
 - `picker(setting: Setting, settings: GuildClashSettings, controls: SetupControls) -> Container` — Return the card that asks for ``setting``'s new value with a menu, and a Back button.
@@ -265,6 +267,18 @@ Cog for League of Legends Clash.
 - `@Cog.component async pick_menu(interaction: ComponentInteraction, setting: str) -> None` — Store the channel, role or strategy chosen from a picker, and show the panel again.
 - `@Cog.component async back_button(interaction: ComponentInteraction) -> None` — Show the panel again, leaving the picker.
 - `@Cog.modal async form_submit(interaction: ModalSubmitInteraction, setting: str) -> None` — Store the deadline, or the naming pattern and banner, a form was submitted with, and show the panel again.
+
+## `winter_dragon.cogs.clash.joining` — `src/winter_dragon/cogs/clash/joining.py`
+Joining a Clash day: a captain enters a team, a member joins one or any team, and a member leaves the day again.
+
+- `enter(session: Session, registration: ClashRegistration, day: ClashDay, team: Team, captain_id: Snowflake, settings: GuildClashSettings, now: datetime) -> Entered` — Enter the lasting ``team`` into ``day``, listing its captain and each member who still has to answer.
+- `join_team(session: Session, registration: ClashRegistration, day: ClashDay, team: Team, account: LinkedAccount, settings: GuildClashSettings, now: datetime) -> None` — Confirm the owner of ``account`` in ``team`` for ``day``, listing them and starting its entry when needed.
+- `leave_day(session: Session, registration: ClashRegistration, day: ClashDay, user_id: Snowflake, now: datetime) -> Listed | None` — Take ``user_id`` out of ``day``: their team's entry, which opens their spot, or the pool; return the entry's listing.
+
+### `@dataclass class Entered`
+What entering a team did: its entry, and the members newly listed who still have to answer.
+
+- fields: entry: ClashEntry, asked: Sequence[int]
 
 ## `winter_dragon.cogs.clash.link_notices` — `src/winter_dragon/cogs/clash/link_notices.py`
 Telling members about the Riot accounts they linked, as a follow-up to their /clash link.
@@ -372,7 +386,7 @@ The clash pool: members without a team join a Clash day alone, and the draw plac
 - `join_pool(session: Session, registration: ClashRegistration, day: ClashDay, user_id: int, account_id: int, settings: GuildClashSettings, now: datetime) -> None` — Put ``user_id`` in the pool of ``day``, playing on ``account_id``.
 - `leave_pool(session: Session, member: ClashPoolMember) -> None` — Take ``member`` out of the pool.
 - `bench_count(session: Session, user_id: int, before: datetime) -> int` — Return how many Clash weeks before ``before`` the member sat on the bench since they last played.
-- `placed_user_ids(session: Session, registration: ClashRegistration, day: ClashDay) -> set[int]` — Return the members listed in a team of ``registration`` on ``day`` that didn't decline.
+- `placed_user_ids(session: Session, registration: ClashRegistration, day: ClashDay) -> set[int]` — Return the members listed in a team of ``registration`` on ``day``.
 - `draw(session: Session, registration: ClashRegistration, day: ClashDay, settings: GuildClashSettings, *, propose: bool=False) -> None` — Place the pool of ``day`` and mark the day drawn; the caller commits.
 - `draw_due(session: Session, registration: ClashRegistration, days: Sequence[ClashDay], settings: GuildClashSettings, now: datetime) -> bool` — Draw every day of ``registration`` that is due and isn't drawn yet; return whether any was.
 
@@ -412,15 +426,14 @@ Clash registration: the teams a guild enters into each Clash day, and which of t
 - `deadline_of(day: ClashDay, settings: GuildClashSettings) -> datetime` — Return when members must have answered for ``day``: the set hours before lock-in opens, else when it opens.
 - `players_of(session: Session, entry: ClashEntry) -> list[ClashEntryPlayer]` — Return the members listed in ``entry``, in the order they were listed.
 - `listed_on(session: Session, registration: ClashRegistration, day: ClashDay) -> list[Listed]` — Return the entries of ``registration`` on ``day``, oldest first, each with its team and listed members.
-- `listing_of(session: Session, registration: ClashRegistration, day: ClashDay, user_id: Snowflake) -> tuple[Listed, ClashEntryPlayer]` — Return the entry of ``registration`` on ``day`` that lists ``user_id``, and their place in it.
+- `listing_of(session: Session, registration: ClashRegistration, day: ClashDay, user_id: int) -> tuple[Listed, ClashEntryPlayer] | None` — Return the entry of ``registration`` on ``day`` that lists ``user_id`` and their place in it, if one does.
 - `accounts_in(session: Session, user_id: Snowflake, platform: Platform) -> list[LinkedAccount]` — Return the accounts ``user_id`` linked that play on ``platform``.
+- `lasting_teams(session: Session, user_id: Snowflake) -> list[Team]` — Return the lasting teams ``user_id`` is in, by name.
 - `captained_teams(session: Session, captain_id: Snowflake) -> list[Team]` — Return the lasting teams ``captain_id`` leads, by name.
 - `require_answerable(day: ClashDay, settings: GuildClashSettings, now: datetime) -> None` — Refuse once the deadline for ``day`` has passed, or the day is called off.
-- `enter(session: Session, registration: ClashRegistration, day: ClashDay, team: Team, captain_id: Snowflake, settings: GuildClashSettings, now: datetime) -> ClashEntry` — Enter the lasting ``team`` into ``day`` and list each of its members as unanswered; return the entry.
 - `confirm(session: Session, player: ClashEntryPlayer, day: ClashDay, account: LinkedAccount, settings: GuildClashSettings, now: datetime) -> None` — Confirm ``player`` for ``day`` playing on ``account``.
-- `decline(session: Session, player: ClashEntryPlayer) -> None` — Mark ``player`` as not playing that day; their spot is open, and the board shows it.
 - `leave(session: Session, listed: Listed, player: ClashEntryPlayer) -> None` — Take ``player`` out of the entry, which opens their spot; an entry left without members is removed too.
-- `apply_deadline(session: Session, registration: ClashRegistration, days: Sequence[ClashDay], settings: GuildClashSettings, now: datetime) -> bool` — Decline every member who hasn't answered a day of ``registration`` past its deadline; return whether any did.
+- `apply_deadline(session: Session, registration: ClashRegistration, days: Sequence[ClashDay], settings: GuildClashSettings, now: datetime) -> bool` — Take every member who hasn't answered out of a day of ``registration`` past its deadline; return whether any was.
 - `riot_ids_of(session: Session, players: Sequence[HasAccount]) -> dict[int, str]` — Return the Riot ID each of ``players`` plays on, by user ID; a player without an account has none.
 
 ### `class Confirmation(StrEnum)`
@@ -444,13 +457,14 @@ A lasting team entered into one Clash day of a registration.
 A member listed in an entry, with their answer and the linked account they play on.
 
 - fields: ownership: ClassVar[Ownership], natural_key: ClassVar[tuple[str, ...]], entry_id: int, user_id: int,
-  confirmation: Confirmation, account_id: int | None, in_client: bool
+  confirmation: Confirmation, account_id: int | None, answered_at: datetime | None, in_client: bool
 
 ### `@dataclass class Listed`
 An entry with its team and the members listed in it, for the board and for answering.
 
 - fields: entry: ClashEntry, team: Team, players: Sequence[ClashEntryPlayer]
-- `@property open_spots -> int` — How many of the team's five places nobody has taken: those with no member, or a member who declined.
+- `@property confirmed -> Sequence[ClashEntryPlayer]` — The members who confirmed.
+- `@property open_spots -> int` — How many of the team's five places no listed member takes.
 
 ### `class HasAccount(Protocol)`
 A member's place in an entry or the pool, with the linked account they play on.
@@ -461,7 +475,8 @@ A member's place in an entry or the pool, with the linked account they play on.
 The registration board's cog: posts boards, applies the deadline, and answers the board's buttons.
 
 - exports: ClashRegistrations, Confirmation
-- module names: CHECK_MINUTES, MAX_MENU_OPTIONS
+- module names: CHECK_MINUTES, MAX_MENU_OPTIONS, ANY_TEAM
+- `mentions(user_ids: Sequence[int]) -> str` — Return the members ``user_ids`` as mentions in a sentence: ``@A, @B and @C``.
 
 ### `class ClashRegistrations(NeedsRiot, Cog)`
 The registration boards of the guilds that use Clash.
@@ -472,14 +487,12 @@ The registration boards of the guilds that use Clash.
 - `@property registrar -> Registrar` — What posts and edits the boards.
 - `@Cog.periodic async check_boards() -> None` — Post and update the boards of every guild that uses Clash.
 - `async check(now: datetime) -> None` — Run one check as of ``now``.
-- `@Cog.component async enter_button(interaction: ComponentInteraction, day_id: str) -> None` — Offer a captain their lasting teams to enter into the day.
-- `@Cog.component async enter_pick(interaction: ComponentInteraction, day_id: str) -> None` — Enter the picked team into the day, listing its members for an answer.
-- `@Cog.component async confirm_button(interaction: ComponentInteraction, day_id: str) -> None` — Confirm the member for the day, asking which account they play on when they linked several in its region.
-- `@Cog.component async account_pick(interaction: ComponentInteraction, day_id: str) -> None` — Confirm the member for the day with the account they picked.
-- `@Cog.component async pool_button(interaction: ComponentInteraction, day_id: str) -> None` — Put a member without a team in the day's pool, asking which account they play on when they linked several.
-- `@Cog.component async pool_pick(interaction: ComponentInteraction, day_id: str) -> None` — Put the member in the day's pool with the account they picked.
-- `@Cog.component async decline_button(interaction: ComponentInteraction, day_id: str) -> None` — Mark the member as not playing the day; the board shows it without pinging anyone.
-- `@Cog.component async leave_button(interaction: ComponentInteraction, day_id: str) -> None` — Take the member out of their team's entry or the pool for the day, which opens their spot.
+- `@Cog.component async join_button(interaction: ComponentInteraction, day_id: str) -> None` — Confirm a member for the day: in the team that lists them, in one they pick, or in any team.
+- `@Cog.component async join_pick(interaction: ComponentInteraction, day_id: str) -> None` — Confirm the member in the team they picked, or in any team.
+- `@Cog.component async account_pick(interaction: ComponentInteraction, day_id: str, target: str) -> None` — Confirm the member in ``target``, a team or any team, with the account they picked.
+- `@Cog.component async leave_button(interaction: ComponentInteraction, day_id: str) -> None` — Take the member out of the day: their team's entry, which opens their spot, or the pool.
+- `@Cog.component async team_button(interaction: ComponentInteraction, day_id: str) -> None` — Enter the captain's team into the day, asking which when they lead several.
+- `@Cog.component async team_pick(interaction: ComponentInteraction, day_id: str) -> None` — Enter the picked team into the day.
 - `@Cog.component async review_button(interaction: ComponentInteraction, day_id: str) -> None` — Show an organiser the proposed placement for the day, with the controls to change and approve it.
 - `@Cog.component async swap_first(interaction: ComponentInteraction, day_id: str) -> None` — Take the first member of a swap, and ask who to swap them with.
 - `@Cog.component async swap_second(interaction: ComponentInteraction, day_id: str, first: str) -> None` — Swap the two picked members' places in the proposal, and show the panel again.
@@ -632,6 +645,7 @@ Test setup shared by the Clash tests: a stored Clash, linked members, teams, and
 - `async click(cog: ClashRegistrations, handler: Any, make: Callable[..., ComponentInteraction], user_id: int, day: int, values: list[str] | None=None, *, permissions: Permissions | None=None, params: tuple[str, ...]=()) -> None` — Have the member ``user_id`` press the button, or pick from the menu, ``handler`` of the day ``day``.
 - `async entered(engine: Engine, cog: ClashRegistrations, make: Callable[..., ComponentInteraction], day: int, *members: int) -> int` — Post the board, then have the first of ``members`` enter a new team of them into ``day``; return the team's ID.
 - `seed_history(engine: Engine, user_id: int, *played: bool) -> None` — Give ``user_id`` an earlier Clash week for each of ``played``, oldest first.
+- `menu_options(client: RecordingClient) -> dict[str, str]` — Return the options of the menu the bot last showed the member, label by value.
 - `puuid_of(user_id: int, platform: Platform=Platform.EUW1, name: str='Player') -> str` — Return the PUUID that :func:`link` gives the account of ``user_id`` going by ``name``.
 
 ## `winter_dragon.cogs.clash.tracking` — `src/winter_dragon/cogs/clash/tracking.py`

@@ -3,12 +3,12 @@
 lazy from dataclasses import dataclass
 lazy from typing import TYPE_CHECKING
 
-lazy from wd_discord.components import ActionRow, Button, ButtonStyle, SelectOption, StringSelect
+lazy from wd_discord.components import ActionRow, Button, ButtonStyle, SelectOption, Separator, StringSelect
 
 lazy from winter_dragon.ui import Tone, block, card
 
-lazy from .cards import announcement, day_name, when
-lazy from .registration import Confirmation, deadline_of
+lazy from .cards import announcement, at_time, day_name, on_date, when
+lazy from .registration import TEAM_SIZE, Confirmation, deadline_of
 lazy from .schedule import CANCELLED_MARK
 lazy from .settings import PlacementStrategy
 
@@ -29,13 +29,11 @@ if TYPE_CHECKING:
 class BoardControls:
     """The handlers behind the board's buttons; each carries the Clash day's ID."""
 
-    enter: ComponentHandler
-    """Asks a captain which team to enter into the day."""
-    pool: ComponentHandler
-    """Puts a member without a team in the day's pool."""
-    confirm: ComponentHandler
-    decline: ComponentHandler
+    join: ComponentHandler
+    """Confirms a member their captain listed, or puts one in a team or the pool."""
     leave: ComponentHandler
+    team: ComponentHandler
+    """Enters a captain's team into the day."""
     take: ComponentHandler
     """Asks a captain which pool member to pick, with captains pick."""
     review: ComponentHandler
@@ -55,7 +53,7 @@ class ReviewControls:
 
 @dataclass(frozen=True)
 class DayListing:
-    """One Clash day of the board: its entries, and the Riot ID each confirmed member plays on."""
+    """One Clash day of the board: its entries, and the Riot ID each member plays on."""
 
     day: ClashDay
     listed: Sequence[Listed]
@@ -71,58 +69,49 @@ class DayListing:
 
 
 def _player_line(player: ClashEntryPlayer, riot_ids: Mapping[int, str]) -> str:
-    line = _answer_line(player, riot_ids)
-    return f"{line} (in the client)" if player.in_client and player.confirmation is not Confirmation.DECLINED else line
+    line = f"<@{player.user_id}> {_answer(player, riot_ids.get(player.user_id))}"
+    return f"{line} (in the client)" if player.in_client else line
 
 
-def _answer_line(player: ClashEntryPlayer, riot_ids: Mapping[int, str]) -> str:
-    mention = f"<@{player.user_id}>"
-    match player.confirmation:
-        case Confirmation.CONFIRMED:
-            playing = riot_ids.get(player.user_id)
-            return f"{mention} Confirmed" + (f", plays {playing}" if playing else "")
-        case Confirmation.PROPOSED:
-            playing = riot_ids.get(player.user_id)
-            return f"{mention} Proposed" + (f", plays {playing}" if playing else "")
-        case Confirmation.DECLINED:
-            return f"~~{mention}~~ Declined"
-        case Confirmation.PENDING:
-            return f"{mention} Waiting for an answer"
+def _answer(player: ClashEntryPlayer, playing: str | None) -> str:
+    """Return what ``player`` answered; ``playing`` is the Riot ID they play on."""
+    if player.confirmation is Confirmation.CONFIRMED:
+        return "Confirmed" if playing is None else f"plays {playing}"
+    if player.confirmation is Confirmation.PROPOSED:
+        return "Proposed" if playing is None else f"Proposed, plays {playing}"
+    return "Waiting for an answer"
 
 
-def _day_block(
-    clash: Clash,
-    shown: DayListing,
-    settings: GuildClashSettings,
-) -> TextDisplay:
+def _team_lines(each: Listed, shown: DayListing) -> list[str]:
+    """Return the team's name with how many confirmed, then each listed member."""
+    lines = [f"**{each.team.name}** ({len(each.confirmed)} of {TEAM_SIZE} confirmed)"]
+    lines.extend(_player_line(player, shown.riot_ids) for player in each.players)
+    if shown.drawn and each.open_spots:
+        spots = "1 open spot" if each.open_spots == 1 else f"{each.open_spots} open spots"
+        lines.append(f"{spots}. Find more players in the League client.")
+    return lines
+
+
+def _day_block(clash: Clash, shown: DayListing, settings: GuildClashSettings, *, answers: bool = True) -> TextDisplay:
+    """Return the day's times, its teams and who is in no team; a part with nothing in it is left out."""
     day = shown.day
     name = day_name(clash, day, settings)
     if day.cancelled:
-        return block(f"~~**{name}**~~ {CANCELLED_MARK}")
-    lines = [
-        f"**{name}**",
-        f"Lock-in opens {when(day.lock_in_at, settings)}.",
-        f"Starts {when(day.starts_at, settings)}. Answer by {when(deadline_of(day, settings), settings)}.",
-    ]
-    if not shown.listed:
-        lines.append("No teams yet.")
-    for each in shown.listed:
-        lines.append(f"**{each.team.name}**")
-        lines.extend(_player_line(player, shown.riot_ids) for player in each.players)
-        if each.open_spots:
-            lines.append(f"Open spots: {each.open_spots}")
+        return block(f"### ~~{name}~~ {CANCELLED_MARK}")
+    lock_in = f"Lock-in opens {at_time(day.lock_in_at, settings)}"
+    if answers:
+        lock_in = f"{lock_in} · Answer by {on_date(deadline_of(day, settings), settings)}"
+    parts = ["\n".join((f"### {name}", f"Starts {when(day.starts_at, settings)}", lock_in))]
+    if shown.listed:
+        parts.append("**Teams**\n" + "\n".join(line for each in shown.listed for line in _team_lines(each, shown)))
     if shown.awaiting:
-        lines.append("The placement is proposed and waiting for an organiser to approve it.")
+        parts.append("The placement is proposed and waiting for an organiser to approve it.")
     if shown.pool:
-        who = ", ".join(_pool_member(user_id, shown.riot_ids) for user_id in shown.pool)
-        lines.append(f"{'Bench' if shown.drawn else 'Pool'}: {who}")
-    lines.extend(shown.results)
-    return block(*lines)
-
-
-def _pool_member(user_id: int, riot_ids: Mapping[int, str]) -> str:
-    playing = riot_ids.get(user_id)
-    return f"<@{user_id}>" + (f" plays {playing}" if playing else "")
+        heading = "Bench" if shown.drawn else "Looking for a team"
+        parts.append(f"**{heading}**\n" + ", ".join(f"<@{user_id}>" for user_id in shown.pool))
+    if shown.results:
+        parts.append("\n".join(shown.results))
+    return block("\n\n".join(parts))
 
 
 def _buttons(controls: BoardControls, shown: DayListing, settings: GuildClashSettings) -> list[ActionRow]:
@@ -130,11 +119,9 @@ def _buttons(controls: BoardControls, shown: DayListing, settings: GuildClashSet
     rows = [
         ActionRow(
             components=[
-                Button(style=ButtonStyle.PRIMARY, label="Enter a team", custom_id=controls.enter.custom_id(day_id)),
-                Button(style=ButtonStyle.PRIMARY, label="Join the pool", custom_id=controls.pool.custom_id(day_id)),
-                Button(style=ButtonStyle.SUCCESS, label="Confirm", custom_id=controls.confirm.custom_id(day_id)),
-                Button(style=ButtonStyle.DANGER, label="Decline", custom_id=controls.decline.custom_id(day_id)),
+                Button(style=ButtonStyle.PRIMARY, label="Join", custom_id=controls.join.custom_id(day_id)),
                 Button(style=ButtonStyle.SECONDARY, label="Leave", custom_id=controls.leave.custom_id(day_id)),
+                Button(style=ButtonStyle.PRIMARY, label="Join as team", custom_id=controls.team.custom_id(day_id)),
             ],
         ),
     ]
@@ -200,20 +187,25 @@ def registration_board(  # noqa: PLR0913 - the Clash with each day's listing, ho
     ``show_region`` names the platform in the title, for a guild with Clashes on more than one.
     """
     region = f" ({clash.platform.label})" if show_region else ""
-    intro = (
-        "Captains enter a team for each day. Everyone listed confirms with the account they play on."
-        if answers
-        else "Team formation is open in the League client."
-    )
-    body: list[TextDisplay | MediaGallery | ActionRow] = [
+    if clash.cancelled:
+        intro = ["Every day of this Clash is cancelled."]
+    elif answers:
+        intro = [
+            "Press Join to play, or Join as team to enter your team.",
+            "Added by your captain? Join to confirm, Leave to decline.",
+        ]
+    else:
+        intro = ["Team formation is open in the League client."]
+    body: list[TextDisplay | MediaGallery | ActionRow | Separator] = [
         *announcement(clash, settings),
-        block(f"## {clash.title}{region}", intro),
+        block(f"## {clash.title}{region}", *intro),
     ]
     for shown in days:
-        body.append(_day_block(clash, shown, settings))
+        body.append(Separator())
+        body.append(_day_block(clash, shown, settings, answers=answers))
         if answers and not shown.day.cancelled and shown.day.starts_at > now:
             body.extend(_buttons(controls, shown, settings))
-    return card(Tone.ACT, *body)
+    return card(Tone.STOP if clash.cancelled else Tone.ACT, *body)
 
 
 def reminder_card(
