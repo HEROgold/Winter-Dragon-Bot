@@ -2,12 +2,12 @@
 
 import re
 from datetime import UTC, datetime, timedelta
-from html import escape
 from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
+from markupsafe import escape
 from sqlmodel import Session, SQLModel, select
 from wd_bot.application import ApplicationId
 from wd_discord.entities.user import UserConnection
