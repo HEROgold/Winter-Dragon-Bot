@@ -139,6 +139,7 @@ Moderation helpers for channels: removing a category with its channels, and lock
 Posts a guild's Clashes and makes their Discord events, edits them as days change, and takes them back.
 
 - module names: REASON
+- `message_address(guild_id: Snowflake, channel_id: int, message_id: int) -> str` — Return the address of a message, for someone to open it from a Discord event.
 
 ### `class Announcer(LoggerMixin)`
 Announces Clashes in guilds: one post per Clash in the guild's Clash channel, and one Discord event per day.
@@ -228,12 +229,13 @@ The messages Clash shows: the setup panel and the pickers its Change buttons ope
 - `picker(setting: Setting, settings: GuildClashSettings, controls: SetupControls) -> Container` — Return the card that asks for ``setting``'s new value with a menu, and a Back button.
 - `day_name(clash: Clash, day: ClashDay, settings: GuildClashSettings) -> str` — Return the name the guild's naming pattern gives ``day`` of ``clash``.
 - `event_name(name: str, *, cancelled: bool) -> str` — Return ``name`` as a Discord event is called, cut to Discord's limit; a cancelled day's starts with its mark.
+- `announcement(clash: Clash, settings: GuildClashSettings) -> list[TextDisplay | MediaGallery]` — Return what every message about ``clash`` starts with: the guild's ping role and banner, when it set them.
 - `clash_post(clash: Clash, settings: GuildClashSettings, *, show_region: bool) -> Container` — Return the message announcing ``clash``: its name, banner, and each day with its lock-in and start.
 
 ### `class Setting(StrEnum)`
 One setting of the setup panel; it's part of its Change button's custom ID.
 
-- attributes: SCHEDULE, REGISTRATION, TRACKING, CHANNEL, ORGANISER, PING, PLACEMENT, RULES, DEADLINE, TIMESTAMPS, FORMAT
+- attributes: POSTING, TRACKING, CHANNEL, ORGANISER, PING, PLACEMENT, RULES, DEADLINE, TIMESTAMPS, FORMAT
 - `@property toggled_column -> str | None` — The settings flag a Change button flips; ``None`` when the button asks for a value first.
 
 ### `@dataclass class SetupControls`
@@ -397,7 +399,7 @@ Posts a guild's registration boards, edits them as entries change, and applies t
 ### `class Registrar(LoggerMixin)`
 Keeps a guild's registration boards: one message per Clash, posted once and edited when what it shows changes.
 
-- `async run(guild_id: Snowflake, platforms: Collection[Platform], now: datetime) -> None` — Post a board for each Clash of the guild's platforms that has none, apply deadlines, and edit changed boards.
+- `async run(guild_id: Snowflake, platforms: Collection[Platform], now: datetime) -> None` — Post a board for each new Clash of a guild that wants one, apply deadlines, and edit changed boards.
 - `day_listing(session: Session, registration: ClashRegistration | None, day: ClashDay) -> DayListing` — Return what the board shows for ``day``: its entries, pool or bench, and who plays on which account.
 - `async refresh(guild_id: Snowflake, clash: Clash, now: datetime, *, show_region: bool | None=None) -> None` — Edit the guild's board of ``clash`` when what it shows changed; a Clash without a board is left alone.
 
@@ -405,6 +407,7 @@ Keeps a guild's registration boards: one message per Clash, posted once and edit
 Clash registration: the teams a guild enters into each Clash day, and which of their members play.
 
 - module names: TEAM_SIZE
+- `guilds_using_clash(session: Session, now: datetime) -> list[Snowflake]` — Return the guilds to look after: those that post or track Clashes, and those with a message of one not yet over.
 - `registration_of(session: Session, guild_id: Snowflake, clash: Clash) -> ClashRegistration | None` — Return the guild's registration for ``clash``, if it has one.
 - `deadline_of(day: ClashDay, settings: GuildClashSettings) -> datetime` — Return when members must have answered for ``day``: the set hours before lock-in opens, else when it opens.
 - `players_of(session: Session, entry: ClashEntry) -> list[ClashEntryPlayer]` — Return the members listed in ``entry``, in the order they were listed.
@@ -429,7 +432,7 @@ What a listed member answered for one Clash day.
 A guild's registration for one Clash: the board it posted, edited as entries change.
 
 - fields: ownership: ClassVar[Ownership], natural_key: ClassVar[tuple[str, ...]], guild_id: int, first_day_id: int,
-  channel_id: int, message_id: int, signature: str
+  channel_id: int, message_id: int, signature: str, takes_answers: bool
 
 ### `class ClashEntry(LifecycleModel, table=True)`
 A lasting team entered into one Clash day of a registration.
@@ -461,13 +464,13 @@ The registration board's cog: posts boards, applies the deadline, and answers th
 - module names: CHECK_MINUTES, MAX_MENU_OPTIONS
 
 ### `class ClashRegistrations(NeedsRiot, Cog)`
-The registration boards of the guilds that turned registration on.
+The registration boards of the guilds that use Clash.
 
 - `@classmethod board_controls() -> BoardControls` — Return the handlers behind the board's buttons.
 - `@property controls -> BoardControls` — The handlers behind the board's buttons.
 - `@property review_controls -> ReviewControls` — The handlers behind an organiser's approval panel.
 - `@property registrar -> Registrar` — What posts and edits the boards.
-- `@Cog.periodic async check_boards() -> None` — Post and update the boards of every guild that turned registration on.
+- `@Cog.periodic async check_boards() -> None` — Post and update the boards of every guild that uses Clash.
 - `async check(now: datetime) -> None` — Run one check as of ``now``.
 - `@Cog.component async enter_button(interaction: ComponentInteraction, day_id: str) -> None` — Offer a captain their lasting teams to enter into the day.
 - `@Cog.component async enter_pick(interaction: ComponentInteraction, day_id: str) -> None` — Enter the picked team into the day, listing its members for an answer.
@@ -558,15 +561,15 @@ The Clash days of one Clash on one platform, earliest first.
 - `@property ends_at -> datetime` — When the Clash's last day is over.
 
 ## `winter_dragon.cogs.clash.schedule_cog` — `src/winter_dragon/cogs/clash/schedule_cog.py`
-Keeps the Clash days Riot lists, and has each guild that turned its schedule on announce them.
+Keeps the Clash days Riot lists, and has each guild that uses Clash announce them.
 
 ### `class ClashSchedule(NeedsRiot, Cog)`
-Asks Riot which Clashes are on for every guild that uses Clash, then has each guild with its schedule on announce them.
+Asks Riot which Clashes are on for every guild that uses Clash, then has each of them announce those.
 
 - `@property announcer -> Announcer` — What posts and makes the guilds' Clashes.
 - `riot() -> RiotApi` — Return the client the bot asks Riot with; tests replace it with a fake.
 - `@Cog.periodic async check_schedule() -> None` — Fetch the Clash days of the platforms a Clash guild's members play on, when stale, then announce them.
-- `async check(now: datetime) -> None` — Run one check as of ``now``: fetch stale days for every guild that uses Clash, announce in those with a schedule.
+- `async check(now: datetime) -> None` — Run one check as of ``now``: fetch stale days for every guild that uses Clash, then announce them.
 
 ## `winter_dragon.cogs.clash.settings` — `src/winter_dragon/cogs/clash/settings.py`
 A guild's Clash settings: which parts of Clash it uses, where posts go, who organises, and how posts look.
@@ -577,6 +580,13 @@ A guild's Clash settings: which parts of Clash it uses, where posts go, who orga
 - `change_settings(session: Session, guild_id: Snowflake, **changes: object) -> GuildClashSettings` — Set the named settings of the guild ``guild_id``, keeping the others; return the stored row. The caller commits.
 - `is_naming_pattern(pattern: str) -> bool` — Whether ``pattern`` is a usable naming pattern: short, plain text with only ``{clash}`` and ``{n}`` in braces.
 - `clash_day_name(pattern: str, clash: str, day: int) -> str` — Return the name ``pattern`` gives day ``day`` of the Clash called ``clash``.
+
+### `class Posting(StrEnum)`
+What the bot posts for each Clash; a Clash already posted stays as it was posted when this changes.
+
+- attributes: OFF, SCHEDULE, REGISTRATION
+- `@property label -> str` — The choice's name, as the setup panel shows it.
+- `@property description -> str` — What the bot posts, in one sentence.
 
 ### `class PlacementStrategy(StrEnum)`
 How members of the clash pool are placed into teams.
@@ -596,10 +606,11 @@ A rule the automatic draw follows after the hard rule that members are placed on
 ### `class GuildClashSettings(DiscordKeyedModel, table=True)`
 One guild's Clash settings; ``id`` is the guild's. A guild without a row has every default.
 
-- fields: ownership: ClassVar[Ownership], schedule_enabled: bool, registration_enabled: bool, tracking_enabled: bool,
-  channel_id: int | None, organiser_role_id: int | None, ping_role_id: int | None, placement: PlacementStrategy,
-  deadline_hours_before: int | None, timestamps: bool, banner_url: str | None, naming_pattern: str, keep_teams: bool,
-  bench_first: bool, pair_results: bool, official_rank: bool
+- fields: ownership: ClassVar[Ownership], posting: Posting, tracking_enabled: bool, channel_id: int | None,
+  organiser_role_id: int | None, ping_role_id: int | None, placement: PlacementStrategy, deadline_hours_before: int |
+  None, timestamps: bool, banner_url: str | None, naming_pattern: str, keep_teams: bool, bench_first: bool,
+  pair_results: bool, official_rank: bool
+- `@property posts_board -> bool` — Whether a new Clash gets a registration board: to register on, or to show the teams tracking follows.
 - `rule_on(rule: PlacementRule) -> bool` — Whether the guild follows ``rule``.
 
 ## `winter_dragon.cogs.clash.testing` — `src/winter_dragon/cogs/clash/testing.py`

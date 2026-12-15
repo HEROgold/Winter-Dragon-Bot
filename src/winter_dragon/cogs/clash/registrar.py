@@ -12,8 +12,8 @@ from .pool import draw_due, is_drawn, placed_user_ids, pool_of
 lazy from .board import DayListing, registration_board
 lazy from .placement import awaiting_approval
 lazy from .registration import ClashRegistration, apply_deadline, listed_on, registration_of, riot_ids_of
-lazy from .schedule import clash_of, digest, open_clashes
-lazy from .settings import settings_of
+lazy from .schedule import clash_of, digest, open_clashes, post_of
+lazy from .settings import Posting, settings_of
 
 
 if TYPE_CHECKING:
@@ -35,7 +35,7 @@ if TYPE_CHECKING:
 class Registrar(LoggerMixin):
     """Keeps a guild's registration boards: one message per Clash, posted once and edited when what it shows changes.
 
-    A cancelled Clash gets no board.
+    A cancelled Clash gets no board, and neither does one the guild posted as a schedule.
     """
 
     def __init__(self, client: Client, bind: Engine | Connection, controls: BoardControls) -> None:
@@ -45,7 +45,7 @@ class Registrar(LoggerMixin):
         self.controls = controls
 
     async def run(self, guild_id: Snowflake, platforms: Collection[Platform], now: datetime) -> None:
-        """Post a board for each Clash of the guild's platforms that has none, apply deadlines, and edit changed boards."""
+        """Post a board for each new Clash of a guild that wants one, apply deadlines, and edit changed boards."""
         with Session(self.bind) as session:
             clashes = [clash for clash in open_clashes(session, platforms, now) if not clash.cancelled]
             session.expunge_all()
@@ -54,15 +54,16 @@ class Registrar(LoggerMixin):
             with Session(self.bind) as session:
                 settings = settings_of(session, guild_id)
                 registration = registration_of(session, guild_id, clash)
+                wanted = settings.posts_board and post_of(session, guild_id, clash) is None
                 if registration is not None:
                     changed = apply_deadline(session, registration, clash.days, settings, now)
                     changed = draw_due(session, registration, clash.days, settings, now) or changed
                     if changed:
                         session.commit()
-            if registration is None:
-                await self._post(guild_id, settings, clash, now, show_region=regions)
-            else:
+            if registration is not None:
                 await self.refresh(guild_id, clash, now, show_region=regions)
+            elif wanted:
+                await self._post(guild_id, settings, clash, now, show_region=regions)
 
     def _view(  # noqa: PLR0913 - the Clash with its registration, and how the guild shows it
         self,
@@ -82,7 +83,7 @@ class Registrar(LoggerMixin):
             self.controls,
             now,
             show_region=show_region,
-            answers=settings.registration_enabled,
+            answers=settings.posting is Posting.REGISTRATION if registration is None else registration.takes_answers,
         )
 
     def day_listing(self, session: Session, registration: ClashRegistration | None, day: ClashDay) -> DayListing:
@@ -127,6 +128,7 @@ class Registrar(LoggerMixin):
             channel_id=settings.channel_id,
             message_id=int(sent.id),
             signature=digest(board.model_dump_json(exclude_none=True)),
+            takes_answers=settings.posting is Posting.REGISTRATION,
         )
         with Session(self.bind) as session:
             create_or_restore(session, record)

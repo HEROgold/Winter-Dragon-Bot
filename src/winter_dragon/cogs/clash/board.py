@@ -7,7 +7,7 @@ lazy from wd_discord.components import ActionRow, Button, ButtonStyle, SelectOpt
 
 lazy from winter_dragon.ui import Tone, block, card
 
-lazy from .cards import day_name, when
+lazy from .cards import announcement, day_name, when
 lazy from .registration import Confirmation, deadline_of
 lazy from .schedule import CANCELLED_MARK
 lazy from .settings import PlacementStrategy
@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     lazy from datetime import datetime
 
     lazy from wd_bot.components import ComponentHandler
-    lazy from wd_discord.components import Container, TextDisplay
+    lazy from wd_discord.components import Container, MediaGallery, TextDisplay
 
     from .registration import ClashEntryPlayer, Listed
     from .schedule import Clash, ClashDay
@@ -101,6 +101,7 @@ def _day_block(
         return block(f"~~**{name}**~~ {CANCELLED_MARK}")
     lines = [
         f"**{name}**",
+        f"Lock-in opens {when(day.lock_in_at, settings)}.",
         f"Starts {when(day.starts_at, settings)}. Answer by {when(deadline_of(day, settings), settings)}.",
     ]
     if not shown.listed:
@@ -199,11 +200,14 @@ def registration_board(  # noqa: PLR0913 - the Clash with each day's listing, ho
     ``show_region`` names the platform in the title, for a guild with Clashes on more than one.
     """
     region = f" ({clash.platform.label})" if show_region else ""
-    body: list[TextDisplay | ActionRow] = [
-        block(
-            f"## {clash.title}{region}",
-            "Captains enter a team for each day. Everyone listed confirms with the account they play on.",
-        ),
+    intro = (
+        "Captains enter a team for each day. Everyone listed confirms with the account they play on."
+        if answers
+        else "Team formation is open in the League client."
+    )
+    body: list[TextDisplay | MediaGallery | ActionRow] = [
+        *announcement(clash, settings),
+        block(f"## {clash.title}{region}", intro),
     ]
     for shown in days:
         body.append(_day_block(clash, shown, settings))

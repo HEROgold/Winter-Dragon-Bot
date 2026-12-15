@@ -27,6 +27,36 @@ NAMING_PATTERN = r"(?:[^{}]|\{clash\}|\{n\})+"
 """What a naming pattern may hold: plain text, ``{clash}`` for the Clash's name and ``{n}`` for the day's number."""
 
 
+class Posting(StrEnum):
+    """What the bot posts for each Clash; a Clash already posted stays as it was posted when this changes."""
+
+    OFF = "off"
+    SCHEDULE = "schedule"
+    REGISTRATION = "registration"
+
+    @property
+    def label(self) -> str:
+        """The choice's name, as the setup panel shows it."""
+        match self:
+            case Posting.OFF:
+                return "Off"
+            case Posting.SCHEDULE:
+                return "Schedule"
+            case Posting.REGISTRATION:
+                return "Schedule + registration"
+
+    @property
+    def description(self) -> str:
+        """What the bot posts, in one sentence."""
+        match self:
+            case Posting.OFF:
+                return "Posts nothing about new Clashes."
+            case Posting.SCHEDULE:
+                return "Posts each Clash and makes a Discord event for each day."
+            case Posting.REGISTRATION:
+                return "The same, with buttons to join alone or as a team."
+
+
 class PlacementStrategy(StrEnum):
     """How members of the clash pool are placed into teams."""
 
@@ -102,10 +132,8 @@ class GuildClashSettings(DiscordKeyedModel, table=True):
 
     ownership: ClassVar[Ownership] = Ownership(guild="id")
 
-    schedule_enabled: bool = False
-    """Whether the bot posts each Clash and makes a Discord event for each Clash day."""
-    registration_enabled: bool = False
-    """Whether the guild runs a registration board for each Clash."""
+    posting: Posting = Posting.OFF
+    """What the bot posts for each new Clash: nothing, its schedule, or its schedule with registration."""
     tracking_enabled: bool = False
     """Whether the bot follows members' Clash teams in the client."""
     channel_id: int | None = Field(default=None, sa_type=BigInteger)
@@ -131,6 +159,11 @@ class GuildClashSettings(DiscordKeyedModel, table=True):
     """Placement rule: among equally benched members, those who won games together are placed together."""
     official_rank: bool = True
     """Placement rule: among those, members of a similar official rank are placed together."""
+
+    @property
+    def posts_board(self) -> bool:
+        """Whether a new Clash gets a registration board: to register on, or to show the teams tracking follows."""
+        return self.posting is Posting.REGISTRATION or self.tracking_enabled
 
     def rule_on(self, rule: PlacementRule) -> bool:
         """Whether the guild follows ``rule``."""

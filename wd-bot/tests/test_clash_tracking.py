@@ -10,7 +10,7 @@ from wd_discord.testing import RecordingClient, member_json
 
 from winter_dragon.cogs.clash.registration import ClashEntry, ClashEntryPlayer, Confirmation
 from winter_dragon.cogs.clash.registration_cog import ClashRegistrations
-from winter_dragon.cogs.clash.settings import change_settings
+from winter_dragon.cogs.clash.settings import Posting, change_settings
 from winter_dragon.cogs.clash.testing import (
     CAPTAIN,
     CHANNEL,
@@ -56,7 +56,9 @@ class CountingRiot(FakeRiotClient):
         return await super().clash_players(platform, puuid)  # type: ignore[return-value]
 
 
-def _on_riot_team(riot: FakeRiotClient, team_id: str, tournament: int, members: dict[int, str], name: str = "Riot Team") -> None:
+def _on_riot_team(
+    riot: FakeRiotClient, team_id: str, tournament: int, members: dict[int, str], name: str = "Riot Team"
+) -> None:
     """Put the members, given as user ID and account name, on one Riot Clash team of ``tournament``."""
     puuids = [puuid_of(user, name=account) for user, account in members.items()]
     players = [ClashPlayer(puuid=puuid, team_id=team_id) for puuid in puuids]
@@ -261,7 +263,7 @@ async def test_a_guild_with_only_tracking_gets_a_board_without_answer_buttons(
     clash_days: tuple[int, int],
 ) -> None:
     with Session(engine) as session:
-        change_settings(session, GUILD, registration_enabled=False, tracking_enabled=True)
+        change_settings(session, GUILD, posting=Posting.OFF, tracking_enabled=True)
         session.commit()
 
     await posted(registrations)

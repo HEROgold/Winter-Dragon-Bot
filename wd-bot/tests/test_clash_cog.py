@@ -22,7 +22,7 @@ from winter_dragon.cogs.clash.pairs_cog import ClashPlayerData
 from winter_dragon.cogs.clash.registration_cog import ClashRegistrations
 from winter_dragon.cogs.clash.schedule import store_days
 from winter_dragon.cogs.clash.schedule_cog import ClashSchedule
-from winter_dragon.cogs.clash.settings import GuildClashSettings, PlacementRule, PlacementStrategy, settings_of
+from winter_dragon.cogs.clash.settings import GuildClashSettings, PlacementRule, PlacementStrategy, Posting, settings_of
 from winter_dragon.cogs.clash.tracking_cog import ClashTracking
 from winter_dragon.cogs.riot.api import ClashPhase, ClashTournament
 from winter_dragon.cogs.riot.linking import ConnectedAccount, ProvenBy, link, pending_notices, trusted_until
@@ -241,8 +241,7 @@ def test_clash_is_hidden_until_the_bot_has_a_riot_api_key(cog: type[Cog], monkey
 GUILD_ID = 77
 MANAGER = Permissions.MANAGE_GUILD
 SECTIONS = [
-    "Schedule",
-    "Registration",
+    "Clash posts",
     "Tracking",
     "Clash channel",
     "Organiser role",
@@ -319,10 +318,10 @@ async def test_setup_starts_with_everything_off_and_the_default_naming_pattern(
     await Clash.setup.invoke(_cog(engine, discord_client), interaction, [])
 
     text = _panel_text(discord_client)
-    assert text.count("Off.") == 3
+    assert text.count("Off.") == 2
     assert "`{clash} Day {n}`" in text
     assert "Automatic draw" in text
-    assert _button_for(discord_client, "schedule")["label"] == "Turn on"
+    assert _button_for(discord_client, "tracking")["label"] == "Turn on"
 
 
 async def test_only_members_who_may_manage_the_server_open_the_panel(
@@ -338,32 +337,47 @@ async def test_only_members_who_may_manage_the_server_open_the_panel(
     assert "components" not in _sent(discord_client)["data"]
 
 
-@pytest.mark.parametrize(
-    ("setting", "column"),
-    [("schedule", "schedule_enabled"), ("registration", "registration_enabled"), ("tracking", "tracking_enabled")],
-)
-async def test_each_toggle_changes_alone(
-    setting: str,
-    column: str,
+async def test_what_the_bot_posts_is_picked_from_off_the_schedule_or_the_schedule_with_registration(
     engine: Engine,
     make_component_interaction: ComponentInteractionFactory,
     discord_client: RecordingClient,
 ) -> None:
     cog = _cog(engine, discord_client)
-    click = make_component_interaction(f"clash-set:{setting}", guild_id=GUILD_ID, permissions=MANAGER)
+    assert _stored(engine).posting is Posting.OFF
+    await Clash.change_button.invoke(
+        cog,
+        make_component_interaction("clash-set:posting", guild_id=GUILD_ID, permissions=MANAGER),
+        ["posting"],
+    )
+    [menu] = [c for c in _nested(_sent(discord_client)["data"]["components"]) if c["type"] == 3]
+    assert [option["label"] for option in menu["options"]] == ["Off", "Schedule", "Schedule + registration"]
+    assert [option["value"] for option in menu["options"] if option.get("default")] == ["off"]
 
-    await Clash.change_button.invoke(cog, click, [setting])
+    pick = make_component_interaction("clash-pick:posting", guild_id=GUILD_ID, permissions=MANAGER, values=["registration"])
+    await Clash.pick_menu.invoke(cog, pick, ["posting"])
 
-    stored = _stored(engine)
-    flags = {"schedule_enabled", "registration_enabled", "tracking_enabled"}
-    assert getattr(stored, column) is True
-    assert [flag for flag in flags - {column} if getattr(stored, flag)] == []
+    assert _stored(engine).posting is Posting.REGISTRATION
+    assert "Schedule + registration" in _panel_text(discord_client)
+    assert "next Clash" in _panel_text(discord_client)
+
+
+async def test_tracking_toggles(
+    engine: Engine,
+    make_component_interaction: ComponentInteractionFactory,
+    discord_client: RecordingClient,
+) -> None:
+    cog = _cog(engine, discord_client)
+    click = make_component_interaction("clash-set:tracking", guild_id=GUILD_ID, permissions=MANAGER)
+
+    await Clash.change_button.invoke(cog, click, ["tracking"])
+
+    assert _stored(engine).tracking_enabled is True
     assert _sent(discord_client)["type"] == 7
-    assert _button_for(discord_client, setting)["label"] == "Turn off"
+    assert _button_for(discord_client, "tracking")["label"] == "Turn off"
 
-    await Clash.change_button.invoke(cog, click, [setting])
+    await Clash.change_button.invoke(cog, click, ["tracking"])
 
-    assert getattr(_stored(engine), column) is False
+    assert _stored(engine).tracking_enabled is False
 
 
 async def test_timestamps_start_on_and_toggle(
@@ -595,7 +609,7 @@ async def test_a_member_who_may_not_manage_the_server_changes_nothing(
     await Clash.form_submit.invoke(cog, form, ["deadline"])
 
     stored = _stored(engine)
-    assert (stored.schedule_enabled, stored.channel_id, stored.deadline_hours_before) == (False, None, None)
+    assert (stored.posting, stored.channel_id, stored.deadline_hours_before) == (Posting.OFF, None, None)
     assert all("may manage the server" in response["data"]["content"] for response in discord_client.interaction_responses())
 
 
@@ -609,7 +623,7 @@ async def test_settings_are_kept_per_guild(
     await Clash.change_button.invoke(_cog(engine, discord_client), click, ["schedule"])
 
     with Session(engine) as session:
-        assert settings_of(session, Snowflake(GUILD_ID + 1)).schedule_enabled is False
+        assert settings_of(session, Snowflake(GUILD_ID + 1)).posting is Posting.OFF
 
 
 async def test_the_panel_shows_the_next_clash_the_bot_found(

@@ -2,13 +2,11 @@
 
 lazy from typing import TYPE_CHECKING
 
-lazy from sqlalchemy import or_
-lazy from sqlmodel import Session, col
+lazy from sqlmodel import Session
 lazy from wd_bot.cogs import Cog
-lazy from wd_db.extension.lifecycle import alive, alive_by_id
+lazy from wd_db.extension.lifecycle import alive_by_id
 lazy from wd_discord import ComponentInteraction  # noqa: TC002 - wd_bot reads the handler's interaction type at runtime
 lazy from wd_discord.components import ActionRow, SelectOption, StringSelect
-lazy from wd_discord.snowflake import Snowflake
 lazy from wd_errors import Refused
 lazy from wd_types.clock import utc_now
 
@@ -29,6 +27,7 @@ lazy from .registration import (
     confirm,
     decline,
     enter,
+    guilds_using_clash,
     leave,
     listing_of,
     registration_of,
@@ -43,6 +42,7 @@ if TYPE_CHECKING:
 
     lazy from wd_discord import AnyInteraction
     lazy from wd_discord.components import Container
+    lazy from wd_discord.snowflake import Snowflake
 
     from .schedule import Clash
 
@@ -62,7 +62,7 @@ def _asker(interaction: AnyInteraction) -> Snowflake:
 
 
 class ClashRegistrations(NeedsRiot, Cog):
-    """The registration boards of the guilds that turned registration on.
+    """The registration boards of the guilds that use Clash.
 
     The board of a Clash is posted once and edited whenever an entry or an answer changes; see
     :class:`~.registrar.Registrar`. Clash days come from :class:`~.schedule_cog.ClashSchedule`.
@@ -98,20 +98,13 @@ class ClashRegistrations(NeedsRiot, Cog):
 
     @Cog.periodic(seconds=CHECK_MINUTES * 60)
     async def check_boards(self) -> None:
-        """Post and update the boards of every guild that turned registration on."""
+        """Post and update the boards of every guild that uses Clash."""
         await self.check(utc_now())
 
     async def check(self, now: datetime) -> None:
         """Run one check as of ``now``."""
         with Session(self.bind) as session:
-            guilds = [
-                Snowflake(row.id)
-                for row in session.exec(
-                    alive(GuildClashSettings).where(
-                        or_(col(GuildClashSettings.registration_enabled), col(GuildClashSettings.tracking_enabled)),
-                    ),
-                )
-            ]
+            guilds = guilds_using_clash(session, now)
         for guild_id in guilds:
             platforms = await guild_platforms(self.bot.client, self.bind, guild_id)
             await self.registrar.run(guild_id, platforms, now)

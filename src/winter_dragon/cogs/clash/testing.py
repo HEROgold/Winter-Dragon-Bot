@@ -15,7 +15,7 @@ from wd_discord.testing import RecordingClient, user_json
 
 from winter_dragon.cogs.clash.registration_cog import ClashRegistrations
 from winter_dragon.cogs.clash.schedule import ClashDay, store_days
-from winter_dragon.cogs.clash.settings import change_settings
+from winter_dragon.cogs.clash.settings import Posting, change_settings
 from winter_dragon.cogs.riot.api import ClashPhase, ClashTournament
 from winter_dragon.cogs.riot.linking import LinkedAccount, ProvenBy
 from winter_dragon.cogs.riot.routing import Platform
@@ -70,7 +70,7 @@ def link(engine: Engine, user_id: int, platform: Platform = Platform.EUW1, name:
 def enable(engine: Engine, **changes: object) -> None:
     """Turn registration on for the test guild, with its Clash channel set, and apply ``changes`` to its settings."""
     with Session(engine) as session:
-        change_settings(session, Snowflake(GUILD), registration_enabled=True, channel_id=CHANNEL, **changes)
+        change_settings(session, Snowflake(GUILD), posting=Posting.REGISTRATION, channel_id=CHANNEL, **changes)
         session.commit()
 
 
