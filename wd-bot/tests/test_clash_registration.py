@@ -4,18 +4,25 @@ from datetime import timedelta
 from typing import TYPE_CHECKING
 
 import pytest
+from sqlmodel import Session
+from wd_bot.testing import detached_cog
+from wd_db.extension.lifecycle import alive
+from wd_discord.testing import RecordingClient, member_json
+
+from winter_dragon.cogs.clash.registration import ClashEntry, ClashEntryPlayer, ClashRegistration, Confirmation
+from winter_dragon.cogs.clash.registration_cog import ClashRegistrations
+from winter_dragon.cogs.clash.schedule import ClashDay, store_days
+from winter_dragon.cogs.clash.settings import change_settings
 from winter_dragon.cogs.clash.testing import (
     BOARD_MESSAGE,
     CAPTAIN,
     CHANNEL,
     DAY_ONE,
-    DAY_TWO,
     GUILD,
     LOCK_IN_ONE,
     NOW,
     SECOND,
     THIRD,
-    asker,
     board_text,
     click,
     enable,
@@ -30,15 +37,6 @@ from winter_dragon.cogs.clash.testing import (
     texts,
     tournament,
 )
-from sqlmodel import Session
-from wd_bot.testing import detached_cog
-from wd_db.extension.lifecycle import alive
-from wd_discord.testing import RecordingClient, member_json
-
-from winter_dragon.cogs.clash.registration import ClashEntry, ClashEntryPlayer, ClashRegistration, Confirmation
-from winter_dragon.cogs.clash.registration_cog import ClashRegistrations
-from winter_dragon.cogs.clash.schedule import ClashDay, SkippedClash, store_days
-from winter_dragon.cogs.clash.settings import change_settings
 from winter_dragon.cogs.riot.routing import Platform
 
 
@@ -69,23 +67,17 @@ async def test_a_check_posts_one_board_per_clash_with_a_section_for_each_day(
         assert (registration.guild_id, registration.message_id) == (GUILD, BOARD_MESSAGE)
 
 
-async def test_nothing_is_posted_with_registration_off_or_for_a_skipped_clash(
+async def test_nothing_is_posted_with_registration_off(
     engine: Engine,
     registrations: ClashRegistrations,
     clash_discord: RecordingClient,
 ) -> None:
-    first, _ = store_world_days(engine)
+    store_world_days(engine)
     link(engine, CAPTAIN)
     with Session(engine) as session:
         change_settings(session, GUILD, registration_enabled=False, channel_id=CHANNEL)
         session.commit()
-    await posted(registrations)
-    assert clash_discord.requests_to("POST", f"/channels/{CHANNEL}/messages") == []
 
-    enable(engine)
-    with Session(engine) as session:
-        session.add(SkippedClash(guild_id=GUILD, first_day_id=first))
-        session.commit()
     await posted(registrations)
 
     assert clash_discord.requests_to("POST", f"/channels/{CHANNEL}/messages") == []

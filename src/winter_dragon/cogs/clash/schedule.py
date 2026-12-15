@@ -9,14 +9,13 @@ from datetime import datetime, timedelta
 lazy import hashlib
 lazy import re
 lazy from dataclasses import dataclass
-lazy from enum import StrEnum
 lazy from typing import TYPE_CHECKING, ClassVar
 
 from sqlalchemy import BigInteger
 from sqlmodel import Field, Session
 from wd_db.extension.columns import AwareDateTime
 from wd_db.extension.lifecycle import LifecycleModel, Ownership
-lazy from wd_db.extension.lifecycle import alive, alive_by_id, soft_delete, upsert
+lazy from wd_db.extension.lifecycle import alive, alive_by_id, upsert
 lazy from wd_discord import is_network_error
 
 lazy from winter_dragon.cogs.riot.client import RiotUnavailable
@@ -47,8 +46,6 @@ class ScheduleSettings:
     """How many hours a Clash day's Discord event lasts; Discord needs an end time, and Riot gives none."""
     same_clash_days = CogConfig(3)
     """Clash days of one name that start within this many days of each other belong to one Clash."""
-    done_shown = CogConfig(3)
-    """How many Clashes that are over /clash schedule still lists."""
     location = CogConfig("In the League of Legends client")
     """Where a Clash day's Discord event says it takes place."""
 
@@ -119,17 +116,6 @@ class ScheduledEventLink(LifecycleModel, table=True):
     """Discord's ID of the event."""
     closed: bool = False
     """Whether the event was cancelled or removed; it isn't made or changed again."""
-
-
-class SkippedClash(LifecycleModel, table=True):
-    """A Clash a guild skips: it gets no post, event or registration board there."""
-
-    ownership: ClassVar[Ownership] = Ownership(guild="guild_id")
-    natural_key: ClassVar[tuple[str, ...]] = ("guild_id", "first_day_id")
-
-    guild_id: int = Field(sa_type=BigInteger, index=True)
-    first_day_id: int = Field(foreign_key="clashday.id", index=True)
-    """The Clash's earliest day, which names the Clash."""
 
 
 @dataclass(frozen=True)
@@ -291,53 +277,6 @@ def event_of(session: Session, guild_id: Snowflake, day: ClashDay) -> ScheduledE
         alive(ScheduledEventLink).where(ScheduledEventLink.guild_id == int(guild_id), ScheduledEventLink.day_id == day.id),
     )
     return found.first()
-
-
-def skip_of(session: Session, guild_id: Snowflake, clash: Clash) -> SkippedClash | None:
-    """Return the guild's skip of ``clash``, if it skipped it."""
-    mine = alive(SkippedClash).where(SkippedClash.guild_id == int(guild_id), SkippedClash.first_day_id == clash.first.id)
-    return session.exec(mine).first()
-
-
-def is_skipped(session: Session, guild_id: Snowflake, clash: Clash) -> bool:
-    """Whether the guild skipped ``clash``."""
-    return skip_of(session, guild_id, clash) is not None
-
-
-def skip(session: Session, guild_id: Snowflake, clash: Clash) -> None:
-    """Skip ``clash`` for the guild. The caller commits."""
-    upsert(session, SkippedClash(guild_id=int(guild_id), first_day_id=clash.first.id or 0))
-
-
-def unskip(session: Session, guild_id: Snowflake, clash: Clash) -> None:
-    """Take the guild's skip of ``clash`` back. The caller commits."""
-    found = skip_of(session, guild_id, clash)
-    if found is not None:
-        soft_delete(session, found)
-
-
-class ClashState(StrEnum):
-    """Where a Clash is as of now."""
-
-    DONE = "done"
-    NOW = "now"
-    UPCOMING = "upcoming"
-
-
-def state_of(clash: Clash, now: datetime) -> ClashState:
-    """Return where ``clash`` is as of ``now``: over, begun, or still to come."""
-    if clash.ends_at <= now:
-        return ClashState.DONE
-    return ClashState.NOW if clash.first.starts_at <= now else ClashState.UPCOMING
-
-
-def season(session: Session, platforms: Iterable[Platform], now: datetime) -> list[Clash]:
-    """Return the Clashes on ``platforms`` the bot knows, earliest first: the last few that are done, and all the rest."""
-    wanted = set(platforms)
-    clashes = group_clashes(day for day in session.exec(alive(ClashDay)) if day.platform in wanted)
-    done = [clash for clash in clashes if state_of(clash, now) is ClashState.DONE]
-    coming = [clash for clash in clashes if state_of(clash, now) is not ClashState.DONE]
-    return [*done[-ScheduleSettings.done_shown :], *coming]
 
 
 async def guild_member_accounts(client: Client, bind: Engine | Connection, guild_id: Snowflake) -> list[LinkedAccount]:

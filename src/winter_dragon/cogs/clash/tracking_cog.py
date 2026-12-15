@@ -28,7 +28,7 @@ lazy from .pool import pool_of
 lazy from .registrar import Registrar
 lazy from .registration import listed_on, registration_of
 lazy from .registration_cog import ClashRegistrations
-lazy from .schedule import guild_member_accounts, is_skipped, open_clashes
+lazy from .schedule import guild_member_accounts, open_clashes
 lazy from .settings import GuildClashSettings, settings_of
 
 
@@ -79,9 +79,7 @@ class ClashTracking(NeedsRiot, Cog):
             clashes = [
                 clash
                 for clash in open_clashes(session, {account.platform for account in accounts}, now)
-                if not clash.cancelled
-                and not is_skipped(session, guild_id, clash)
-                and registration_of(session, guild_id, clash)
+                if not clash.cancelled and registration_of(session, guild_id, clash)
             ]
             session.expunge_all()
         async with self.riot() as riot:

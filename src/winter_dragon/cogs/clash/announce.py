@@ -5,22 +5,13 @@ lazy from typing import TYPE_CHECKING
 
 lazy from herogold.log import LoggerMixin
 lazy from sqlmodel import Session
-lazy from wd_db.extension.lifecycle import create_or_restore, soft_delete
+lazy from wd_db.extension.lifecycle import create_or_restore
 lazy from wd_discord import is_network_error
 lazy from wd_discord.client import is_gone
 lazy from wd_discord.resources.guild import GuildScheduledEventParams, ScheduledEventParams, ScheduledEventStatus
 
 lazy from .cards import clash_post, day_name, event_name
-lazy from .schedule import (
-    ClashPost,
-    ScheduledEventLink,
-    ScheduleSettings,
-    digest,
-    event_of,
-    is_skipped,
-    open_clashes,
-    post_of,
-)
+lazy from .schedule import ClashPost, ScheduledEventLink, ScheduleSettings, digest, event_of, open_clashes, post_of
 lazy from .settings import GuildClashSettings, settings_of
 
 
@@ -45,7 +36,7 @@ class Announcer(LoggerMixin):
     """Announces Clashes in guilds: one post per Clash in the guild's Clash channel, and one Discord event per day.
 
     A post and an event are made once and edited after: the post when what it shows changes, the event when its day is
-    cancelled. A Clash the guild skipped gets neither.
+    cancelled.
     """
 
     def __init__(self, client: Client, bind: Engine | Connection) -> None:
@@ -60,8 +51,6 @@ class Announcer(LoggerMixin):
             session.expunge_all()
             clashes = open_clashes(session, platforms, now)
             session.expunge_all()
-        with Session(self.bind) as session:
-            clashes = [clash for clash in clashes if not is_skipped(session, guild_id, clash)]
         regions = len({clash.platform for clash in clashes}) > 1
         for clash in clashes:
             link = await self._post(guild_id, settings, clash, show_region=regions)
@@ -154,37 +143,6 @@ class Announcer(LoggerMixin):
                     stored.closed = True
                     session.add(stored)
                     session.commit()
-
-    async def retract(self, guild_id: Snowflake, clash: Clash) -> None:
-        """Delete the guild's post of ``clash`` and the events of its days, and forget them.
-
-        What Discord won't delete is logged and forgotten too, so the guild's skip isn't undone by an edit later.
-        """
-        with Session(self.bind) as session:
-            post = post_of(session, guild_id, clash)
-            links = [link for day in clash.days if (link := event_of(session, guild_id, day)) is not None]
-            session.expunge_all()
-        if post is not None:
-            message = self.client.channels.partial(post.channel_id).message(post.message_id)
-            deleted = await message.delete(reason=REASON)
-            if not is_gone(deleted):
-                self.logger.warning(t"Could not delete the {clash.title} post in guild {guild_id}: {deleted}")
-        guild = self.client.guilds.partial(guild_id)
-        for link in links:
-            if link.closed:
-                continue
-            removed = await guild.scheduled_event(link.event_id).delete(reason=REASON)
-            if not is_gone(removed):
-                self.logger.warning(t"Could not delete event {link.event_id} in guild {guild_id}: {removed}")
-        with Session(self.bind) as session:
-            for day in clash.days:
-                stored = event_of(session, guild_id, day)
-                if stored is not None:
-                    soft_delete(session, stored)
-            stored_post = post_of(session, guild_id, clash)
-            if stored_post is not None:
-                soft_delete(session, stored_post)
-            session.commit()
 
 
 def _link(guild_id: Snowflake, channel_id: int, message_id: int) -> str:

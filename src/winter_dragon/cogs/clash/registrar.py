@@ -12,7 +12,7 @@ from .pool import draw_due, is_drawn, placed_user_ids, pool_of
 lazy from .board import DayListing, registration_board
 lazy from .placement import awaiting_approval
 lazy from .registration import ClashRegistration, apply_deadline, listed_on, registration_of, riot_ids_of
-lazy from .schedule import clash_of, digest, is_skipped, open_clashes
+lazy from .schedule import clash_of, digest, open_clashes
 lazy from .settings import settings_of
 
 
@@ -35,7 +35,7 @@ if TYPE_CHECKING:
 class Registrar(LoggerMixin):
     """Keeps a guild's registration boards: one message per Clash, posted once and edited when what it shows changes.
 
-    A Clash the guild skipped, or that is cancelled, gets no board.
+    A cancelled Clash gets no board.
     """
 
     def __init__(self, client: Client, bind: Engine | Connection, controls: BoardControls) -> None:
@@ -47,11 +47,7 @@ class Registrar(LoggerMixin):
     async def run(self, guild_id: Snowflake, platforms: Collection[Platform], now: datetime) -> None:
         """Post a board for each Clash of the guild's platforms that has none, apply deadlines, and edit changed boards."""
         with Session(self.bind) as session:
-            clashes = [
-                clash
-                for clash in open_clashes(session, platforms, now)
-                if not clash.cancelled and not is_skipped(session, guild_id, clash)
-            ]
+            clashes = [clash for clash in open_clashes(session, platforms, now) if not clash.cancelled]
             session.expunge_all()
         regions = len({clash.platform for clash in clashes}) > 1
         for clash in clashes:
