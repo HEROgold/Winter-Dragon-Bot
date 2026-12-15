@@ -237,6 +237,13 @@ feat(clash): organiser approval and captains pick placement (#570).
 - `upgrade() -> None` — Apply this revision.
 - `downgrade() -> None` — Undo this revision.
 
+## `winter_dragon.migrations.versions.2026_12_15_1f027d8f3c00_feat_clash_remove_clash_schedule_and_` — `src/winter_dragon/migrations/versions/2026_12_15_1f027d8f3c00_feat_clash_remove_clash_schedule_and_.py`
+feat(clash): remove /clash schedule and skipping a Clash.
+
+- module names: revision: str, down_revision: str | None, branch_labels: str | None, depends_on: str | None
+- `upgrade() -> None` — Drop the table of skipped Clashes, with its rows: skipping was removed.
+- `downgrade() -> None` — Bring the empty table back.
+
 ## `winter_dragon.migrations.versions.2026_12_15_22f8a95aed7b_feat_riot_check_icon_challenges_in_the_` — `src/winter_dragon/migrations/versions/2026_12_15_22f8a95aed7b_feat_riot_check_icon_challenges_in_the_.py`
 feat(riot): check icon challenges in the bot.
 

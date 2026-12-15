@@ -1,4 +1,7 @@
-"""Unit tests: /clash link, which points a member at the dashboard's Riot accounts page, and /clash setup, the settings panel (no network)."""
+"""Unit tests: /clash link and /clash setup (no network).
+
+/clash link points a member at the dashboard's Riot accounts page; /clash setup is the settings panel.
+"""
 
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
@@ -35,6 +38,11 @@ if TYPE_CHECKING:
     from sqlalchemy import Engine
     from wd_bot.cogs import Cog
     from wd_discord.testing import RecordingClient
+
+
+def test_clash_has_no_schedule_command_or_skip_button() -> None:
+    assert {command.name for command in Clash.commands()} == {"link", "setup", "trust"}
+    assert "clash-skip" not in {component.prefix for component in Clash.components()}
 
 
 async def test_link_replies_with_our_own_card_and_no_discord_preview(

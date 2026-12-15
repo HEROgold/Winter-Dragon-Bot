@@ -25,7 +25,6 @@ lazy from wd_discord.permissions import Permissions
 lazy from wd_errors import Refused
 lazy from wd_types.clock import utc_now
 
-lazy from winter_dragon.cogs.riot.client import RiotClient
 lazy from winter_dragon.cogs.riot.linking import (
     LINKED_CHANNEL,
     LINKING_PAGE,
@@ -39,21 +38,9 @@ lazy from winter_dragon.config import Settings
 lazy from winter_dragon.notify import Listener
 lazy from winter_dragon.ui import Tone, block, card
 
-lazy from .announce import Announcer
-lazy from .cards import ScheduleEntry, Setting, SetupControls, picker, schedule_card, setup_panel
+lazy from .cards import Setting, SetupControls, picker, setup_panel
 lazy from .link_notices import LinkCommand, NoticeSettings, linked_card
-lazy from .schedule import (
-    ClashState,
-    clash_of,
-    fetch_days,
-    guild_platforms,
-    is_skipped,
-    next_day,
-    season,
-    skip,
-    state_of,
-    unskip,
-)
+lazy from .schedule import next_day
 lazy from .settings import (
     DEFAULT_NAMING_PATTERN,
     MAX_BANNER_URL_LENGTH,
@@ -72,10 +59,7 @@ if TYPE_CHECKING:
     lazy from datetime import datetime
 
     lazy from wd_discord import AnyInteraction
-    lazy from wd_discord.components import Container
     lazy from wd_discord.snowflake import Snowflake
-
-    lazy from winter_dragon.cogs.riot.client import RiotApi
 
     lazy from .settings import GuildClashSettings
 
@@ -198,17 +182,6 @@ class Clash(NeedsRiot, GroupCog, name="clash", description="League of Legends Cl
             panel = setup_panel(settings_of(session, interaction.guild_id), self.controls, next_day(session, utc_now()))
         await interaction.respond(components=[panel], ephemeral=True)
 
-    @Cog.command(
-        name="schedule",
-        description="List the Clashes the bot knows; organisers can skip one",
-        contexts=[InteractionContextType.GUILD],
-    )
-    async def schedule(self, interaction: GuildCommandInteraction) -> None:
-        """Show the season's Clashes, each done, on now or to come; an organiser can skip one that is to come."""
-        await interaction.defer(ephemeral=True)
-        shown = await self._schedule(interaction, interaction.guild_id)
-        await interaction.followup(components=[shown], ephemeral=True)
-
     @cached_property
     def link_commands(self) -> dict[int, LinkCommand]:
         """Each member's latest /clash link, by user ID, to follow up on with the accounts they link."""
@@ -261,65 +234,6 @@ class Clash(NeedsRiot, GroupCog, name="clash", description="League of Legends Cl
         sent = await command.interaction.followup(components=[linked_card(notice)], ephemeral=True)
         if is_network_error(sent):
             self.logger.warning(t"Could not tell {notice.user_id} they linked a Riot account: {sent}")
-
-    def riot(self) -> RiotApi:
-        """Return the client the cog asks Riot with; tests replace it with a fake."""
-        return RiotClient()  # ty: ignore[invalid-explicit-return]
-
-    async def _schedule(self, interaction: AnyInteraction, guild_id: Snowflake) -> Container:
-        """Return the schedule card for the guild: its platforms' Clashes, with skip buttons for an organiser.
-
-        Platforms whose Clashes weren't read from Riot lately are read first, so a newly linked server shows at once.
-        """
-        platforms = await guild_platforms(self.bot.client, self.bind, guild_id)
-        now = utc_now()
-        failed = await fetch_days(self.bind, self.riot, platforms, now)
-        for platform, why in failed.items():
-            self.logger.warning(t"Could not read the {platform} Clash schedule: {why}")
-        with Session(self.bind) as session:
-            settings = settings_of(session, guild_id)
-            entries = [
-                ScheduleEntry(clash, state_of(clash, now), is_skipped(session, guild_id, clash))
-                for clash in season(session, platforms, now)
-            ]
-            organiser = is_organiser(interaction, settings)
-            return schedule_card(entries, settings, self.skip_button, organiser=organiser, linked=bool(platforms))
-
-    @Cog.component("clash-skip")
-    async def skip_button(self, interaction: ComponentInteraction, day_id: str) -> None:
-        """Skip the Clash the button names, or take its skip back; only organisers may, and only before it begins."""
-        guild = interaction.guild
-        if guild is None:
-            msg = "Clash can only be run in a server."
-            raise Refused(msg)
-        guild_id = guild.id
-        with Session(self.bind) as session:
-            settings = settings_of(session, guild_id)
-            if not is_organiser(interaction, settings):
-                msg = "Only organisers can skip a Clash."
-                raise Refused(msg)
-            clash = clash_of(session, int(day_id)) if day_id.isdecimal() else None
-            if clash is None:
-                msg = "That Clash is gone."
-                raise Refused(msg)
-            if state_of(clash, utc_now()) is not ClashState.UPCOMING:
-                msg = "That Clash has begun, so it can't be skipped now."
-                raise Refused(msg)
-            skipping = not is_skipped(session, guild_id, clash)
-            session.expunge_all()
-        await interaction.defer_update()
-        announcer = Announcer(self.bot.client, self.bind)
-        with Session(self.bind) as session:
-            if skipping:
-                skip(session, guild_id, clash)
-            else:
-                unskip(session, guild_id, clash)
-            session.commit()
-        if skipping:
-            await announcer.retract(guild_id, clash)
-        elif settings.schedule_enabled:
-            await announcer.announce(guild_id, await guild_platforms(self.bot.client, self.bind, guild_id), utc_now())
-        await interaction.update(components=[await self._schedule(interaction, guild_id)])
 
     @Cog.component("clash-set")
     async def change_button(self, interaction: ComponentInteraction, setting: str) -> None:
