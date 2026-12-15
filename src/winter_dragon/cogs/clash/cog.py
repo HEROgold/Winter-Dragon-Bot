@@ -19,6 +19,7 @@ lazy from wd_discord.permissions import Permissions
 lazy from wd_errors import Refused
 lazy from wd_types.clock import utc_now
 
+lazy from winter_dragon.cogs.riot.client import RiotClient
 lazy from winter_dragon.cogs.riot.linking import LINKING_PAGE
 lazy from winter_dragon.cogs.riot.settings import NeedsRiot
 lazy from winter_dragon.config import Settings
@@ -26,7 +27,18 @@ lazy from winter_dragon.ui import Tone, block, card
 
 lazy from .announce import Announcer
 lazy from .cards import ScheduleEntry, Setting, SetupControls, picker, schedule_card, setup_panel
-lazy from .schedule import ClashState, clash_of, guild_platforms, is_skipped, next_day, season, skip, state_of, unskip
+lazy from .schedule import (
+    ClashState,
+    clash_of,
+    fetch_days,
+    guild_platforms,
+    is_skipped,
+    next_day,
+    season,
+    skip,
+    state_of,
+    unskip,
+)
 lazy from .settings import (
     DEFAULT_NAMING_PATTERN,
     MAX_BANNER_URL_LENGTH,
@@ -46,6 +58,8 @@ if TYPE_CHECKING:
     lazy from wd_discord import AnyInteraction
     lazy from wd_discord.components import Container
     lazy from wd_discord.snowflake import Snowflake
+
+    lazy from winter_dragon.cogs.riot.client import RiotApi
 
     lazy from .settings import GuildClashSettings
 
@@ -150,10 +164,20 @@ class Clash(NeedsRiot, GroupCog, name="clash", description="League of Legends Cl
         shown = await self._schedule(interaction, interaction.guild_id)
         await interaction.followup(components=[shown], ephemeral=True)
 
+    def riot(self) -> RiotApi:
+        """Return the client the cog asks Riot with; tests replace it with a fake."""
+        return RiotClient()  # ty: ignore[invalid-explicit-return]
+
     async def _schedule(self, interaction: AnyInteraction, guild_id: Snowflake) -> Container:
-        """Return the schedule card for the guild: its platforms' Clashes, with skip buttons for an organiser."""
+        """Return the schedule card for the guild: its platforms' Clashes, with skip buttons for an organiser.
+
+        Platforms whose Clashes weren't read from Riot lately are read first, so a newly linked server shows at once.
+        """
         platforms = await guild_platforms(self.bot.client, self.bind, guild_id)
         now = utc_now()
+        failed = await fetch_days(self.bind, self.riot, platforms, now)
+        for platform, why in failed.items():
+            self.logger.warning(t"Could not read the {platform} Clash schedule: {why}")
         with Session(self.bind) as session:
             settings = settings_of(session, guild_id)
             entries = [
@@ -161,7 +185,7 @@ class Clash(NeedsRiot, GroupCog, name="clash", description="League of Legends Cl
                 for clash in season(session, platforms, now)
             ]
             organiser = is_organiser(interaction, settings)
-            return schedule_card(entries, settings, self.skip_button, organiser=organiser)
+            return schedule_card(entries, settings, self.skip_button, organiser=organiser, linked=bool(platforms))
 
     @Cog.component("clash-skip")
     async def skip_button(self, interaction: ComponentInteraction, day_id: str) -> None:

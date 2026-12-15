@@ -236,3 +236,10 @@ feat(clash): organiser approval and captains pick placement (#570).
 - module names: revision: str, down_revision: str | None, branch_labels: str | None, depends_on: str | None
 - `upgrade() -> None` — Apply this revision.
 - `downgrade() -> None` — Undo this revision.
+
+## `winter_dragon.migrations.versions.2026_12_15_83722e88c125_fix_clash_read_a_newly_linked_server_s_` — `src/winter_dragon/migrations/versions/2026_12_15_83722e88c125_fix_clash_read_a_newly_linked_server_s_.py`
+fix(clash): read a newly linked server's Clash schedule within 15 minutes.
+
+- module names: revision: str, down_revision: str | None, branch_labels: str | None, depends_on: str | None
+- `upgrade() -> None` — Apply this revision.
+- `downgrade() -> None` — Undo this revision.
