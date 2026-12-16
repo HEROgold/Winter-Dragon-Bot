@@ -278,6 +278,8 @@ def clash_discord(discord_client: RecordingClient) -> RecordingClient:
         message_json(id=str(BOARD_MESSAGE), channel_id=str(CHANNEL)),
     )
     discord_client.reply("PATCH", f"/channels/{CHANNEL}/messages/{BOARD_MESSAGE}", message_json(id=str(BOARD_MESSAGE)))
+    # The board's thread has the board's ID.
+    discord_client.reply("POST", f"/channels/{BOARD_MESSAGE}/messages", message_json(id="950", channel_id=str(BOARD_MESSAGE)))
     return discord_client
 
 

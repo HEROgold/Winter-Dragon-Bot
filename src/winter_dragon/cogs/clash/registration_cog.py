@@ -1,25 +1,29 @@
 """The registration board's cog: posts boards, applies the deadline, and answers the board's buttons."""
 
+lazy from dataclasses import dataclass, field
 lazy from typing import TYPE_CHECKING
 
 lazy from sqlmodel import Session
 lazy from wd_bot.cogs import Cog
 lazy from wd_db.extension.lifecycle import alive_by_id
 lazy from wd_discord import ComponentInteraction  # noqa: TC002 - wd_bot reads the handler's interaction type at runtime
-lazy from wd_discord.components import ActionRow, SelectOption, StringSelect
+lazy from wd_discord.components import ActionRow, Button, ButtonStyle, SelectOption, StringSelect
 lazy from wd_errors import Refused
 lazy from wd_types.clock import utc_now
 
 lazy from winter_dragon.cogs.riot.settings import NeedsRiot
 lazy from winter_dragon.cogs.team.models import Team
+lazy from winter_dragon.ui import unpinged
 
 from .registrar import Registrar
 lazy from .board import BoardControls, ReviewControls, review_panel
+lazy from .cards import day_name
 lazy from .cog import is_organiser
 lazy from .joining import enter, join_team, leave_day
 lazy from .placement import approve, movable, open_entry_of, swap, take, waiting
 lazy from .pool import fill_open_spots, join_pool
 lazy from .registration import (
+    TEAM_SIZE,
     ClashRegistration,
     Confirmation,
     accounts_in,
@@ -32,6 +36,8 @@ lazy from .registration import (
 )
 lazy from .schedule import ClashDay, clash_of, guild_platforms
 lazy from .settings import GuildClashSettings, PlacementStrategy, settings_of
+lazy from .spots import crowd_of, give_up_spot, mentions, outwaited_captain
+lazy from .thread import BoardThread
 
 
 if TYPE_CHECKING:
@@ -87,10 +93,13 @@ def _placed_how(settings: GuildClashSettings) -> str:
     return "You will automatically be placed into a team."
 
 
-def mentions(user_ids: Sequence[int]) -> str:
-    """Return the members ``user_ids`` as mentions in a sentence: ``@A, @B and @C``."""
-    shown = [f"<@{user_id}>" for user_id in user_ids]
-    return shown[0] if len(shown) == 1 else f"{', '.join(shown[:-1])} and {shown[-1]}"
+@dataclass
+class ThreadNews:
+    """What a click means for others: lines for the board's thread, and a warning for the member who clicked."""
+
+    lines: list[tuple[str, Sequence[ActionRow]]] = field(default_factory=list)
+    """Each line with the buttons under it."""
+    warning: str = ""
 
 
 class ClashRegistrations(NeedsRiot, Cog):
@@ -206,6 +215,7 @@ class ClashRegistrations(NeedsRiot, Cog):
         """Confirm the member in ``target``, asking for their account first when they linked several in the day's region."""
         guild_id, clash, day, settings = self._day(interaction, day_id)
         user_id, now = _asker(interaction), utc_now()
+        news = ThreadNews()
         with Session(self.bind) as session:
             registration = self._registration(session, guild_id, clash)
             accounts = _linked_accounts(session, user_id, day)
@@ -226,11 +236,78 @@ class ClashRegistrations(NeedsRiot, Cog):
                 if team is None:
                     msg = "That team is gone."
                     raise Refused(msg)
+                before = listing_of(session, registration, day, int(user_id))
                 join_team(session, registration, day, team, account, settings, now)
                 told = f"You're confirmed for **{team.name}**, playing on {account.riot_id}."
+                session.flush()
+                news = self._joined(session, registration, clash, day, settings, int(user_id), new=before is None)
+                if news.warning:
+                    told = f"{told} {news.warning}"
             session.commit()
         await self.registrar.refresh(guild_id, clash, now)
         await interaction.respond(told, ephemeral=True)
+        await self._tell(guild_id, clash, news)
+
+    def _joined(  # noqa: PLR0913 - the day and its rules, and who joined it
+        self,
+        session: Session,
+        registration: ClashRegistration,
+        clash: Clash,
+        day: ClashDay,
+        settings: GuildClashSettings,
+        user_id: int,
+        *,
+        new: bool,
+    ) -> ThreadNews:
+        """Return what ``user_id`` confirming in a team means for its five spots; ``new`` when the team didn't list them yet."""
+        listing = listing_of(session, registration, day, user_id)
+        if listing is None:
+            return ThreadNews()
+        each, _ = listing
+        team, crowd = f"**{unpinged(each.team.name)}**", crowd_of(session, each, day, settings)
+        news = ThreadNews()
+        if user_id in crowd.at_risk:
+            news.warning = (
+                f"Heads-up: if everyone accepts, {team} has {crowd.size} players for {TEAM_SIZE} spots and you may be benched."
+            )
+        elif new and crowd.at_risk:
+            news.lines.append((f"<@{user_id}> joined {team} for {day_name(clash, day, settings)}. {crowd}", ()))
+        captain_id = outwaited_captain(session, each, day, settings)
+        if captain_id is not None and not each.entry.captain_asked:
+            each.entry.captain_asked = True
+            session.add(each.entry)
+            label = "Give up my spot"
+            custom_id = self.give_up_button.custom_id(day.id or 0, each.team.id or 0)
+            button = Button(style=ButtonStyle.SECONDARY, label=label, custom_id=custom_id)
+            text = (
+                f"<@{captain_id}>, {len(each.confirmed)} people joined {team} for {TEAM_SIZE} spots, "
+                "and the others have sat out longer. You keep your spot unless you give it up."
+            )
+            news.lines.append((text, (ActionRow(components=[button]),)))
+        return news
+
+    async def _tell(self, guild_id: Snowflake, clash: Clash, news: ThreadNews) -> None:
+        """Write the lines of ``news`` in the board's thread."""
+        if not news.lines:
+            return
+        with Session(self.bind) as session:
+            registration = self._registration(session, guild_id, clash)
+            session.expunge_all()
+        thread = BoardThread(self.bot.client, registration, clash.title)
+        for text, components in news.lines:
+            await thread.say(text, components)
+
+    @Cog.component("clash-give-up")
+    async def give_up_button(self, interaction: ComponentInteraction, day_id: str, team_id: str) -> None:
+        """Take the captain who was asked out of their team's five, which counts as sitting the day out."""
+        guild_id, clash, day, settings = self._day(interaction, day_id)
+        user_id, now = int(_asker(interaction)), utc_now()
+        with Session(self.bind) as session:
+            registration = self._registration(session, guild_id, clash)
+            name = give_up_spot(session, registration, day, int(team_id), user_id, settings, now)
+            session.commit()
+        await interaction.update(f"<@{user_id}> gave up their spot in **{unpinged(name)}**.", components=[])
+        await self.registrar.refresh(guild_id, clash, now)
 
     def _account_menu(self, accounts: Sequence[LinkedAccount], day_id: str, target: str) -> ActionRow:
         """Return the menu that asks which of ``accounts`` the member plays on in ``target``."""
@@ -249,13 +326,17 @@ class ClashRegistrations(NeedsRiot, Cog):
             registration = self._registration(session, guild_id, clash)
             listed = leave_day(session, registration, day, _asker(interaction), now)
             session.flush()
-            fill_open_spots(session, registration, day, settings)
+            news = ThreadNews()
+            for filled in fill_open_spots(session, registration, day, settings):
+                team = f"**{unpinged(filled.listed.team.name)}** for {day_name(clash, day, settings)}"
+                news.lines.append((f"A spot opened in {team}. <@{filled.user_id}> takes it.", ()))
             told = (
                 "You left that day." if listed is None else f"You left that day. Your spot in **{listed.team.name}** is open."
             )
             session.commit()
         await self.registrar.refresh(guild_id, clash, now)
         await interaction.respond(told, ephemeral=True)
+        await self._tell(guild_id, clash, news)
 
     @Cog.component("clash-team")
     async def team_button(self, interaction: ComponentInteraction, day_id: str) -> None:
@@ -293,6 +374,17 @@ class ClashRegistrations(NeedsRiot, Cog):
             accounts = accounts_in(session, user_id, day.platform)
             if len(accounts) == 1:
                 join_team(session, registration, day, team, accounts[0], settings, now)
+            session.flush()
+            news = ThreadNews()
+            listing = listing_of(session, registration, day, int(user_id))
+            if entered.asked and listing is not None:
+                everyone = mentions([player.user_id for player in listing[0].players])
+                text = (
+                    f"**{unpinged(team.name)}** plays {day_name(clash, day, settings)}: {everyone}. "
+                    "Press Join on the board to confirm, or Leave to decline."
+                )
+                crowd = str(crowd_of(session, listing[0], day, settings))
+                news.lines.append((f"{text} {crowd}".rstrip(), ()))
             session.commit()
             told = [f"Entered **{team.name}**."]
             if entered.asked:
@@ -305,9 +397,10 @@ class ClashRegistrations(NeedsRiot, Cog):
         await self.registrar.refresh(guild_id, clash, now)
         if menu is None:
             await interaction.respond(" ".join(told), ephemeral=True)
-            return
-        told.append("Which account do you play on?")
-        await interaction.respond(" ".join(told), components=[menu], ephemeral=True)
+        else:
+            told.append("Which account do you play on?")
+            await interaction.respond(" ".join(told), components=[menu], ephemeral=True)
+        await self._tell(guild_id, clash, news)
 
     def _organiser(self, interaction: ComponentInteraction, settings: GuildClashSettings) -> None:
         if not is_organiser(interaction, settings):
