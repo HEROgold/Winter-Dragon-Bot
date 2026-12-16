@@ -176,7 +176,7 @@ def _enter_client_first(
 
 def is_ready(each: Listed) -> bool:
     """Whether the team has all five places taken by players on the Riot team."""
-    return sum(player.in_client for player in each.players if player.confirmation is not Confirmation.DECLINED) >= TEAM_SIZE
+    return sum(player.in_client for player in each.players) >= TEAM_SIZE
 
 
 def reminder_due(day: ClashDay, now: datetime) -> bool:
@@ -208,7 +208,7 @@ def reminder_lines(session: Session, registration: ClashRegistration, day: Clash
         who = each.team.captain_id or next((player.user_id for player in each.players), None)
         if who is None:
             continue
-        here = sum(player.in_client for player in each.players if player.confirmation is not Confirmation.DECLINED)
+        here = sum(player.in_client for player in each.players)
         if is_ready(each):
             ready.append(f"<@{who}> ({each.team.name})")
         else:

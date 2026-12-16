@@ -47,14 +47,14 @@ class Registrar(LoggerMixin):
     async def run(self, guild_id: Snowflake, platforms: Collection[Platform], now: datetime) -> None:
         """Post a board for each new Clash of a guild that wants one, apply deadlines, and edit changed boards."""
         with Session(self.bind) as session:
-            clashes = [clash for clash in open_clashes(session, platforms, now) if not clash.cancelled]
+            clashes = open_clashes(session, platforms, now)
             session.expunge_all()
         regions = len({clash.platform for clash in clashes}) > 1
         for clash in clashes:
             with Session(self.bind) as session:
                 settings = settings_of(session, guild_id)
                 registration = registration_of(session, guild_id, clash)
-                wanted = settings.posts_board and post_of(session, guild_id, clash) is None
+                wanted = settings.posts_board and not clash.cancelled and post_of(session, guild_id, clash) is None
                 if registration is not None:
                     changed = apply_deadline(session, registration, clash.days, settings, now)
                     changed = draw_due(session, registration, clash.days, settings, now) or changed

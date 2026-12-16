@@ -1,8 +1,8 @@
 """Clash registration: the teams a guild enters into each Clash day, and which of their members play.
 
-A guild has one registration per Clash. A captain enters a lasting team into a Clash day, which lists every member of
-the team as unanswered. Each listed member then confirms the day with the linked account they play on, or declines it.
-At the deadline, members who haven't answered count as declined. Every function takes an open session and leaves
+A guild has one registration per Clash. A captain enters a lasting team into a Clash day, which confirms the captain and
+lists the other members as unanswered; see :mod:`~.joining`. Each of them confirms with the linked account they play on,
+or leaves the day. At the deadline, members who haven't answered leave it too. Every function takes an open session and leaves
 committing to the caller. A refusal raises :class:`~wd_errors.Refused` saying why, for the member.
 """
 
@@ -13,14 +13,15 @@ lazy from typing import TYPE_CHECKING, ClassVar, Protocol
 
 from sqlalchemy import BigInteger
 from sqlmodel import Field, Session, col, select
+from wd_db.extension.columns import AwareDateTime
 from wd_db.extension.lifecycle import LifecycleModel, Ownership, Through
-lazy from wd_db.extension.lifecycle import alive, alive_by_id, soft_delete, upsert
+lazy from wd_db.extension.lifecycle import alive, alive_by_id, soft_delete
 lazy from wd_discord.snowflake import Snowflake
 lazy from wd_errors import Refused
 
 lazy from winter_dragon.cogs.riot.linking import LinkedAccount
 lazy from winter_dragon.cogs.team.models import Team, TeamKind
-lazy from winter_dragon.cogs.team.service import members_of
+lazy from winter_dragon.cogs.team.service import teams_of
 lazy from winter_dragon.data_categories import DataCategory
 
 lazy from .schedule import ClashPost, clash_of
@@ -47,6 +48,7 @@ class Confirmation(StrEnum):
     """Placed by the draw, waiting for an organiser to approve."""
     CONFIRMED = "confirmed"
     DECLINED = "declined"
+    """Won't play. Only older rows hold it: a member who won't play now leaves the entry, so it counts as no place."""
 
 
 class ClashRegistration(LifecycleModel, table=True):
@@ -88,6 +90,8 @@ class ClashEntryPlayer(LifecycleModel, table=True):
     confirmation: Confirmation = Confirmation.PENDING
     account_id: int | None = Field(default=None, foreign_key="linkedaccount.id")
     """The linked account the member plays on; set while they are confirmed."""
+    answered_at: datetime | None = Field(default=None, sa_type=AwareDateTime)
+    """When the member confirmed; those who confirmed first come first when more joined than the team has spots."""
     in_client: bool = False
     """Whether the account was last seen on the Riot Clash team of the day in the League client."""
 
@@ -104,10 +108,14 @@ class Listed:
     players: Sequence[ClashEntryPlayer]
 
     @property
+    def confirmed(self) -> Sequence[ClashEntryPlayer]:
+        """The members who confirmed."""
+        return [player for player in self.players if player.confirmation is Confirmation.CONFIRMED]
+
+    @property
     def open_spots(self) -> int:
-        """How many of the team's five places nobody has taken: those with no member, or a member who declined."""
-        taking = sum(player.confirmation is not Confirmation.DECLINED for player in self.players)
-        return max(TEAM_SIZE - taking, 0)
+        """How many of the team's five places no listed member takes."""
+        return max(TEAM_SIZE - len(self.players), 0)
 
 
 def guilds_using_clash(session: Session, now: datetime) -> list[Snowflake]:
@@ -139,8 +147,11 @@ def deadline_of(day: ClashDay, settings: GuildClashSettings) -> datetime:
 
 def players_of(session: Session, entry: ClashEntry) -> list[ClashEntryPlayer]:
     """Return the members listed in ``entry``, in the order they were listed."""
-    query = alive(ClashEntryPlayer).where(ClashEntryPlayer.entry_id == entry.id).order_by(col(ClashEntryPlayer.id))
-    return list(session.exec(query))
+    query = alive(ClashEntryPlayer).where(
+        ClashEntryPlayer.entry_id == entry.id,
+        ClashEntryPlayer.confirmation != Confirmation.DECLINED,
+    )
+    return list(session.exec(query.order_by(col(ClashEntryPlayer.id))))
 
 
 def listed_on(session: Session, registration: ClashRegistration, day: ClashDay) -> list[Listed]:
@@ -153,8 +164,9 @@ def listed_on(session: Session, registration: ClashRegistration, day: ClashDay) 
     found: list[Listed] = []
     for entry in session.exec(query):
         team = alive_by_id(session, Team, entry.team_id)
-        if team is not None:
-            found.append(Listed(entry, team, players_of(session, entry)))
+        players = players_of(session, entry)
+        if team is not None and players:
+            found.append(Listed(entry, team, players))
     return found
 
 
@@ -162,20 +174,14 @@ def listing_of(
     session: Session,
     registration: ClashRegistration,
     day: ClashDay,
-    user_id: Snowflake,
-) -> tuple[Listed, ClashEntryPlayer]:
-    """Return the entry of ``registration`` on ``day`` that lists ``user_id``, and their place in it.
-
-    Raises:
-        Refused: no entry on ``day`` lists the member.
-
-    """
+    user_id: int,
+) -> tuple[Listed, ClashEntryPlayer] | None:
+    """Return the entry of ``registration`` on ``day`` that lists ``user_id`` and their place in it, if one does."""
     for listed in listed_on(session, registration, day):
         for player in listed.players:
             if player.user_id == int(user_id):
                 return listed, player
-    msg = "You're not listed for that Clash day. A captain has to enter your team first."
-    raise Refused(msg)
+    return None
 
 
 def accounts_in(session: Session, user_id: Snowflake, platform: Platform) -> list[LinkedAccount]:
@@ -184,14 +190,14 @@ def accounts_in(session: Session, user_id: Snowflake, platform: Platform) -> lis
     return list(session.exec(query.order_by(col(LinkedAccount.id))))
 
 
+def lasting_teams(session: Session, user_id: Snowflake) -> list[Team]:
+    """Return the lasting teams ``user_id`` is in, by name."""
+    return [team for team in teams_of(session, user_id) if team.kind is TeamKind.LASTING]
+
+
 def captained_teams(session: Session, captain_id: Snowflake) -> list[Team]:
     """Return the lasting teams ``captain_id`` leads, by name."""
-    query = alive(Team).where(
-        Team.captain_id == int(captain_id),
-        Team.kind == TeamKind.LASTING,
-        col(Team.ended_at).is_(None),
-    )
-    return list(session.exec(query.order_by(col(Team.name))))
+    return [team for team in lasting_teams(session, captain_id) if team.captain_id == int(captain_id)]
 
 
 def require_answerable(day: ClashDay, settings: GuildClashSettings, now: datetime) -> None:
@@ -202,51 +208,6 @@ def require_answerable(day: ClashDay, settings: GuildClashSettings, now: datetim
     if now >= deadline_of(day, settings):
         msg = "The confirmation deadline for that Clash day has passed."
         raise Refused(msg)
-
-
-def enter(  # noqa: PLR0913 - the registration and day it is for, who enters which team, and the clock
-    session: Session,
-    registration: ClashRegistration,
-    day: ClashDay,
-    team: Team,
-    captain_id: Snowflake,
-    settings: GuildClashSettings,
-    now: datetime,
-) -> ClashEntry:
-    """Enter the lasting ``team`` into ``day`` and list each of its members as unanswered; return the entry.
-
-    Raises:
-        Refused: ``captain_id`` doesn't lead the team, it is already entered, a member is already in another team that
-            day, or the day is called off or past its deadline.
-
-    """
-    if team.kind is not TeamKind.LASTING or team.captain_id != int(captain_id):
-        msg = "Only the captain of a lasting team can enter it."
-        raise Refused(msg)
-    require_answerable(day, settings, now)
-    members = [member.user_id for member in members_of(session, team)]
-    for listed in listed_on(session, registration, day):
-        if listed.team.id == team.id:
-            msg = "That team is already entered for that Clash day."
-            raise Refused(msg)
-        taken = next((player.user_id for player in listed.players if player.user_id in members), None)
-        if taken is not None:
-            msg = f"<@{taken}> is already in another team for that Clash day."
-            raise Refused(msg)
-    entry = upsert(session, ClashEntry(registration_id=registration.id or 0, day_id=day.id or 0, team_id=team.id or 0))
-    session.flush()
-    for user_id in members:
-        upsert(
-            session,
-            ClashEntryPlayer(entry_id=entry.id or 0, user_id=user_id, confirmation=Confirmation.PENDING, account_id=None),
-            lambda row: _answer(row, Confirmation.PENDING, None),
-        )
-    return entry
-
-
-def _answer(player: ClashEntryPlayer, confirmation: Confirmation, account_id: int | None) -> None:
-    player.confirmation = confirmation
-    player.account_id = account_id
 
 
 def confirm(  # noqa: PLR0913 - who confirms the day with which account, and the rules of the day
@@ -267,13 +228,10 @@ def confirm(  # noqa: PLR0913 - who confirms the day with which account, and the
     if account.user_id != player.user_id or account.platform is not day.platform:
         msg = f"Link a Riot account on {day.platform.label} to confirm for this Clash day."
         raise Refused(msg)
-    _answer(player, Confirmation.CONFIRMED, account.id)
-    session.add(player)
-
-
-def decline(session: Session, player: ClashEntryPlayer) -> None:
-    """Mark ``player`` as not playing that day; their spot is open, and the board shows it."""
-    _answer(player, Confirmation.DECLINED, None)
+    if player.confirmation is not Confirmation.CONFIRMED:
+        player.answered_at = now
+    player.confirmation = Confirmation.CONFIRMED
+    player.account_id = account.id
     session.add(player)
 
 
@@ -291,16 +249,19 @@ def apply_deadline(
     settings: GuildClashSettings,
     now: datetime,
 ) -> bool:
-    """Decline every member who hasn't answered a day of ``registration`` past its deadline; return whether any did."""
+    """Take every member who hasn't answered out of a day of ``registration`` past its deadline; return whether any was."""
     changed = False
     for day in days:
-        if now < deadline_of(day, settings):
+        if day.cancelled or now < deadline_of(day, settings):
             continue
         for listed in listed_on(session, registration, day):
-            for player in listed.players:
-                if player.confirmation is Confirmation.PENDING:
-                    decline(session, player)
-                    changed = True
+            silent = [player for player in listed.players if player.confirmation is Confirmation.PENDING]
+            for player in silent:
+                soft_delete(session, player)
+                changed = True
+            if len(silent) == len(listed.players):
+                soft_delete(session, listed.entry)
+                changed = True
     return changed
 
 

@@ -104,7 +104,7 @@ async def _played_one_game(
     won: bool = True,
 ) -> tuple[ClashTracking, FakeRiotClient]:
     await entered(engine, registrations, make, first, CAPTAIN)
-    await click(registrations, ClashRegistrations.confirm_button, make, CAPTAIN, first)
+    await click(registrations, ClashRegistrations.join_button, make, CAPTAIN, first)
     riot = FakeRiotClient()
     mine = [puuid_of(CAPTAIN)]
     _team(riot, "MINE", "Zeri Mains", 2, mine)

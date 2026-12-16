@@ -155,10 +155,13 @@ async def entered(
     day: int,
     *members: int,
 ) -> int:
-    """Post the board, then have the first of ``members`` enter a new team of them into ``day``; return the team's ID."""
+    """Post the board, then have the first of ``members`` enter a new team of them into ``day``; return the team's ID.
+
+    Entering confirms the captain when they linked an account in the day's region.
+    """
     team = make_team(engine, *members)
     await posted(cog)
-    await click(cog, ClashRegistrations.enter_pick, make, members[0], day, [str(team)])
+    await click(cog, ClashRegistrations.team_pick, make, members[0], day, [str(team)])
     return team
 
 
@@ -199,6 +202,12 @@ def seed_history(engine: Engine, user_id: int, *played: bool) -> None:
             else:
                 session.add(ClashPoolMember(registration_id=registration.id or 0, day_id=day.id or 0, user_id=user_id))
         session.commit()
+
+
+def menu_options(client: RecordingClient) -> dict[str, str]:
+    """Return the options of the menu the bot last showed the member, label by value."""
+    shown = client.interaction_responses()[-1]["data"].get("components", [])
+    return {option["value"]: option["label"] for each in nested(shown) for option in each.get("options", [])}
 
 
 def puuid_of(user_id: int, platform: Platform = Platform.EUW1, name: str = "Player") -> str:

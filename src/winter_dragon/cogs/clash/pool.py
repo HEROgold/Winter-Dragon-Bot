@@ -28,6 +28,7 @@ from .registration import (
     Confirmation,
     deadline_of,
     listed_on,
+    listing_of,
 )
 from .schedule import ClashDay
 from .settings import PlacementRule, PlacementStrategy
@@ -98,7 +99,7 @@ def is_drawn(session: Session, registration: ClashRegistration, day: ClashDay) -
 
 def is_in_team(session: Session, registration: ClashRegistration, day: ClashDay, user_id: int) -> bool:
     """Whether an entry of ``registration`` on ``day`` lists ``user_id``."""
-    return any(player.user_id == user_id for listed in listed_on(session, registration, day) for player in listed.players)
+    return listing_of(session, registration, day, user_id) is not None
 
 
 def join_pool(  # noqa: PLR0913 - who joins which day of the registration with which account, and the clock
@@ -173,13 +174,8 @@ def bench_count(session: Session, user_id: int, before: datetime) -> int:
 
 
 def placed_user_ids(session: Session, registration: ClashRegistration, day: ClashDay) -> set[int]:
-    """Return the members listed in a team of ``registration`` on ``day`` that didn't decline."""
-    return {
-        player.user_id
-        for listed in listed_on(session, registration, day)
-        for player in listed.players
-        if player.confirmation is not Confirmation.DECLINED
-    }
+    """Return the members listed in a team of ``registration`` on ``day``."""
+    return {player.user_id for listed in listed_on(session, registration, day) for player in listed.players}
 
 
 def draw(

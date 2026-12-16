@@ -487,7 +487,7 @@ async def test_with_registration_the_board_is_the_only_message_and_the_events_li
     [board] = _posts(discord)
     text = _texts(board.json["components"])
     assert f"<@&{PING_ROLE}>" in text
-    assert f"Lock-in opens <t:{int((DAY_ONE - timedelta(hours=1)).timestamp())}:F>" in text
+    assert f"Lock-in opens <t:{int((DAY_ONE - timedelta(hours=1)).timestamp())}:t>" in text
     assert any(each["type"] == 12 for each in _nested(board.json["components"])), "the banner is on the board"
     assert [event.json["name"] for event in _events(discord)] == ["Worlds Clash Day 1", "Worlds Clash Day 2"]
     assert all(

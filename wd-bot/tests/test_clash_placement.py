@@ -54,7 +54,7 @@ async def _pooled(
     await posted(registrations)
     for member in members:
         link(engine, member, name=f"Pool{member}")
-        await click(registrations, ClashRegistrations.pool_button, make, member, day)
+        await click(registrations, ClashRegistrations.join_button, make, member, day)
 
 
 def _answers(engine: Engine) -> dict[int, Confirmation]:
@@ -94,7 +94,7 @@ async def test_organiser_approval_proposes_a_placement_without_confirming_anyone
         assert draw.approved is False
     text = board_text(clash_discord)
     assert "waiting for an organiser to approve" in text
-    assert "Bench: <@15>" in text
+    assert "**Bench**\n<@15>" in text
     assert "Review placement" in labels(_board_components(clash_discord))
 
 
@@ -116,7 +116,9 @@ async def test_only_organisers_open_the_approval_panel(
     await click(registrations, ClashRegistrations.review_button, make_component_interaction, 10, first)
     assert "Only organisers" in refusal(clash_discord)
 
-    await click(registrations, ClashRegistrations.review_button, make_component_interaction, ORGANISER, first, permissions=MANAGER)
+    await click(
+        registrations, ClashRegistrations.review_button, make_component_interaction, ORGANISER, first, permissions=MANAGER
+    )
     components = clash_discord.interaction_responses()[-1]["data"]["components"]
     assert "Approve" in labels(components)
     assert "<@15>" in "\n".join(each.get("content", "") for each in nested(components))
@@ -133,9 +135,13 @@ async def test_an_organiser_swaps_a_bench_member_with_a_proposed_one(
 ) -> None:
     first, _ = clash_days
     await _proposed(engine, registrations, make_component_interaction, first)
-    await click(registrations, ClashRegistrations.review_button, make_component_interaction, ORGANISER, first, permissions=MANAGER)
+    await click(
+        registrations, ClashRegistrations.review_button, make_component_interaction, ORGANISER, first, permissions=MANAGER
+    )
 
-    await click(registrations, ClashRegistrations.swap_first, make_component_interaction, ORGANISER, first, ["15"], permissions=MANAGER)
+    await click(
+        registrations, ClashRegistrations.swap_first, make_component_interaction, ORGANISER, first, ["15"], permissions=MANAGER
+    )
     [menu] = _menus(clash_discord)
     assert "15" not in {option["value"] for option in menu["options"]}
     await click(
@@ -152,7 +158,7 @@ async def test_an_organiser_swaps_a_bench_member_with_a_proposed_one(
     answers = _answers(engine)
     assert {user for user, answer in answers.items() if answer is Confirmation.PROPOSED} == {15, 11, 12, 13, 14}
     text = board_text(clash_discord)
-    assert "Bench: <@10>" in text
+    assert "**Bench**\n<@10>" in text
 
 
 async def test_a_swap_is_refused_to_a_member_who_is_not_an_organiser(
@@ -184,7 +190,9 @@ async def test_approving_confirms_the_placement_and_updates_the_board(
 
     await click(registrations, ClashRegistrations.approve_button, make_component_interaction, 10, first)
     assert "Only organisers" in refusal(clash_discord)
-    await click(registrations, ClashRegistrations.approve_button, make_component_interaction, ORGANISER, first, permissions=MANAGER)
+    await click(
+        registrations, ClashRegistrations.approve_button, make_component_interaction, ORGANISER, first, permissions=MANAGER
+    )
 
     assert {user for user, answer in _answers(engine).items() if answer is Confirmation.CONFIRMED} == {10, 11, 12, 13, 14}
     with Session(engine) as session:
@@ -206,7 +214,9 @@ async def test_approving_with_nothing_proposed_is_refused(
     _strategy(engine, PlacementStrategy.APPROVAL)
     await posted(registrations)
 
-    await click(registrations, ClashRegistrations.approve_button, make_component_interaction, ORGANISER, first, permissions=MANAGER)
+    await click(
+        registrations, ClashRegistrations.approve_button, make_component_interaction, ORGANISER, first, permissions=MANAGER
+    )
 
     assert "Nothing is waiting" in refusal(clash_discord)
 
@@ -231,8 +241,8 @@ async def test_a_captain_picks_a_pool_member_into_their_open_spot(
 
     assert _answers(engine)[11] is Confirmation.CONFIRMED
     text = board_text(clash_discord)
-    assert "<@11> Confirmed, plays Pool11#EUW" in text
-    assert "Pool: <@10>" in text
+    assert "<@11> plays Pool11#EUW" in text
+    assert "**Looking for a team**\n<@10>" in text
     with Session(engine) as session:
         assert len(list(session.exec(alive(ClashPoolMember)))) == 2
 
@@ -257,7 +267,7 @@ async def test_a_captain_cannot_fill_a_spot_that_is_not_theirs(
         link(engine, member)
     team = make_team(engine, 24, *full)
     link(engine, 24)
-    await click(registrations, ClashRegistrations.enter_pick, make_component_interaction, 24, first, [str(team)])
+    await click(registrations, ClashRegistrations.team_pick, make_component_interaction, 24, first, [str(team)])
     await click(registrations, ClashRegistrations.take_pick, make_component_interaction, 24, first, ["10"])
     assert "no open spot" in refusal(clash_discord)
     assert 10 not in _answers(engine)

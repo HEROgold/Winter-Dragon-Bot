@@ -125,6 +125,18 @@ def when(moment: datetime, settings: GuildClashSettings) -> str:
     return moment.astimezone(UTC).strftime("%a %d %b %H:%M UTC")
 
 
+def on_date(moment: datetime, settings: GuildClashSettings) -> str:
+    """Return ``moment`` with its date like :func:`when`, without how far off it is."""
+    return f"<t:{int(moment.timestamp())}:F>" if settings.timestamps else when(moment, settings)
+
+
+def at_time(moment: datetime, settings: GuildClashSettings) -> str:
+    """Return only the time of day of ``moment``, as the guild shows times."""
+    if settings.timestamps:
+        return f"<t:{int(moment.timestamp())}:t>"
+    return moment.astimezone(UTC).strftime("%H:%M UTC")
+
+
 def next_clash_line(day: ClashDay | None, settings: GuildClashSettings) -> str:
     """Return the line telling which Clash day the bot found next, or that it found none."""
     if day is None:
