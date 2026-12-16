@@ -182,6 +182,7 @@ Riot's Clash brackets, rebuilt as tournaments from the games the guild's players
 - `players_of(session: Session, registration: ClashRegistration, day: ClashDay) -> set[int]` — Return the members the games of ``day`` are read from: confirmed players of its entries and of its brackets.
 - `has_bracket(session: Session, registration: ClashRegistration, day: ClashDay) -> bool` — Whether a Riot bracket of ``day`` was built for ``registration``.
 - `sync_brackets(session: Session, registration: ClashRegistration, clash: Clash, day: ClashDay, found: Sequence[BracketGames], accounts: Mapping[str, LinkedAccount], organiser_id: int) -> bool` — Make a tournament of each bracket in ``found``, or bring the one made before up to date; return whether anything changed.
+- `mark_played_together(session: Session, registration: ClashRegistration, day: ClashDay, found: Sequence[BracketGames], accounts: Mapping[str, LinkedAccount]) -> bool` — Mark the drawn teams of ``day`` whose every member is on one side of a game in ``found``; return whether any was new.
 - `finish_over(session: Session, registration: ClashRegistration, day: ClashDay) -> bool` — Mark the tournaments of ``day`` finished; return whether any changed.
 - `results_of(session: Session, registration: ClashRegistration, day: ClashDay) -> list[str]` — Return each guild team's run on ``day``, game by game, for the results on the board.
 
@@ -381,20 +382,25 @@ The clash pool: members without a team join a Clash day alone, and the draw plac
 
 - `pool_of(session: Session, registration: ClashRegistration, day: ClashDay) -> list[ClashPoolMember]` — Return the members in the pool of ``day``, in the order they joined.
 - `pool_member(session: Session, registration: ClashRegistration, day: ClashDay, user_id: int) -> ClashPoolMember | None` — Return the pool place of ``user_id`` on ``day``, if they have one.
+- `draw_of(session: Session, registration: ClashRegistration, day: ClashDay) -> ClashDraw | None` — Return the draw of ``day``, if it was done.
 - `is_drawn(session: Session, registration: ClashRegistration, day: ClashDay) -> bool` — Whether the pool of ``day`` was drawn already.
 - `is_in_team(session: Session, registration: ClashRegistration, day: ClashDay, user_id: int) -> bool` — Whether an entry of ``registration`` on ``day`` lists ``user_id``.
 - `join_pool(session: Session, registration: ClashRegistration, day: ClashDay, user_id: int, account_id: int, settings: GuildClashSettings, now: datetime) -> None` — Put ``user_id`` in the pool of ``day``, playing on ``account_id``.
 - `leave_pool(session: Session, member: ClashPoolMember) -> None` — Take ``member`` out of the pool.
 - `bench_count(session: Session, user_id: int, before: datetime) -> int` — Return how many Clash weeks before ``before`` the member sat on the bench since they last played.
+- `sat_out_together(session: Session, entry: ClashEntry) -> bool` — Whether the members of ``entry`` count as benched: a drawn team short of five that Riot never saw play together.
 - `placed_user_ids(session: Session, registration: ClashRegistration, day: ClashDay) -> set[int]` — Return the members listed in a team of ``registration`` on ``day``.
+- `by_priority(session: Session, each: Listed, day: ClashDay, settings: GuildClashSettings) -> list[ClashEntryPlayer]` — Return the confirmed members of ``each`` in the order they get its five spots.
+- `choose_five(session: Session, registration: ClashRegistration, day: ClashDay, settings: GuildClashSettings) -> bool` — Move the members without a spot of every team with more than five to the pool; return whether there were any.
+- `fill_open_spots(session: Session, registration: ClashRegistration, day: ClashDay, settings: GuildClashSettings) -> list[Filled]` — Give the open spots of ``day``'s teams to its bench, once it was drawn; return who got which.
 - `draw(session: Session, registration: ClashRegistration, day: ClashDay, settings: GuildClashSettings, *, propose: bool=False) -> None` — Place the pool of ``day`` and mark the day drawn; the caller commits.
-- `draw_due(session: Session, registration: ClashRegistration, days: Sequence[ClashDay], settings: GuildClashSettings, now: datetime) -> bool` — Draw every day of ``registration`` that is due and isn't drawn yet; return whether any was.
+- `draw_due(session: Session, registration: ClashRegistration, days: Sequence[ClashDay], settings: GuildClashSettings, now: datetime) -> bool` — Choose each team's five and draw every day of ``registration`` that is due; return whether anything changed.
 
 ### `class ClashPoolMember(LifecycleModel, table=True)`
 A member waiting in the pool of one Clash day, with the linked account they play on.
 
 - fields: ownership: ClassVar[Ownership], natural_key: ClassVar[tuple[str, ...]], registration_id: int, day_id: int,
-  user_id: int, account_id: int | None
+  user_id: int, account_id: int | None, left_entry_id: int | None
 
 ### `class ClashDraw(LifecycleModel, table=True)`
 Marks a Clash day of a registration as drawn: its pool was placed, and what is left is the bench.
@@ -406,6 +412,11 @@ Marks a Clash day of a registration as drawn: its pool was placed, and what is l
 A member the draw places, and the account they play on.
 
 - fields: user_id: int, account_id: int | None
+
+### `@dataclass class Filled`
+A bench member who got a spot that opened in a team.
+
+- fields: listed: Listed, user_id: int
 
 ## `winter_dragon.cogs.clash.registrar` — `src/winter_dragon/cogs/clash/registrar.py`
 Posts a guild's registration boards, edits them as entries change, and applies the confirmation deadline.
@@ -451,7 +462,7 @@ A guild's registration for one Clash: the board it posted, edited as entries cha
 A lasting team entered into one Clash day of a registration.
 
 - fields: ownership: ClassVar[Ownership], natural_key: ClassVar[tuple[str, ...]], registration_id: int, day_id: int,
-  team_id: int
+  team_id: int, played_together: bool
 
 ### `class ClashEntryPlayer(LifecycleModel, table=True)`
 A member listed in an entry, with their answer and the linked account they play on.

@@ -18,7 +18,7 @@ lazy from .board import BoardControls, ReviewControls, review_panel
 lazy from .cog import is_organiser
 lazy from .joining import enter, join_team, leave_day
 lazy from .placement import approve, movable, open_entry_of, swap, take, waiting
-lazy from .pool import join_pool
+lazy from .pool import fill_open_spots, join_pool
 lazy from .registration import (
     ClashRegistration,
     Confirmation,
@@ -243,11 +243,13 @@ class ClashRegistrations(NeedsRiot, Cog):
     @Cog.component("clash-leave")
     async def leave_button(self, interaction: ComponentInteraction, day_id: str) -> None:
         """Take the member out of the day: their team's entry, which opens their spot, or the pool."""
-        guild_id, clash, day, _ = self._day(interaction, day_id)
+        guild_id, clash, day, settings = self._day(interaction, day_id)
         now = utc_now()
         with Session(self.bind) as session:
             registration = self._registration(session, guild_id, clash)
             listed = leave_day(session, registration, day, _asker(interaction), now)
+            session.flush()
+            fill_open_spots(session, registration, day, settings)
             told = (
                 "You left that day." if listed is None else f"You left that day. Your spot in **{listed.team.name}** is open."
             )

@@ -19,6 +19,7 @@ from winter_dragon.cogs.clash.settings import Posting, change_settings
 from winter_dragon.cogs.riot.api import ClashPhase, ClashTournament
 from winter_dragon.cogs.riot.linking import LinkedAccount, ProvenBy
 from winter_dragon.cogs.riot.routing import Platform
+from winter_dragon.cogs.team.models import Team, TeamKind, TeamOrigin
 from winter_dragon.cogs.team.service import create_team, join
 
 
@@ -193,7 +194,10 @@ def seed_history(engine: Engine, user_id: int, *played: bool) -> None:
             session.flush()
             session.add(ClashDraw(registration_id=registration.id or 0, day_id=day.id or 0))
             if played_that_week:
-                entry = ClashEntry(registration_id=registration.id or 0, day_id=day.id or 0, team_id=1)
+                team = Team(name="Earlier", kind=TeamKind.LASTING, origin=TeamOrigin.CREATED)
+                session.add(team)
+                session.flush()
+                entry = ClashEntry(registration_id=registration.id or 0, day_id=day.id or 0, team_id=team.id or 0)
                 session.add(entry)
                 session.flush()
                 session.add(

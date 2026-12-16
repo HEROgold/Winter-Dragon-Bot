@@ -143,7 +143,7 @@ The members who joined a Clash day without picking a team, and are looking for o
 _Avoid_: Solo queue, free agents, LFG
 
 **Bench**:
-The members who signed up or confirmed for a Clash day but aren't in any lineup that day.
+The members who joined a Clash day but got no spot in a team. A drawn team of fewer than five counts as benched too, unless Riot's games show all its members playing together.
 _Avoid_: Stand-ins, spares, reserves
 
 ## Member stats
