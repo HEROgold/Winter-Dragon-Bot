@@ -305,7 +305,10 @@ async def test_setup_shows_every_setting_with_a_button_only_to_the_invoker(
     for title in SECTIONS:
         assert f"**{title}**" in text
     buttons = [c for c in _nested(response["data"]["components"]) if c["type"] == 2]
-    assert [button["custom_id"] for button in buttons] == [f"clash-set:{setting.value}" for setting in Setting]
+    assert [button["custom_id"] for button in buttons] == [
+        *(f"clash-set:{setting.value}" for setting in Setting),
+        "clash-repost",
+    ]
 
 
 async def test_setup_starts_with_everything_off_and_the_default_naming_pattern(

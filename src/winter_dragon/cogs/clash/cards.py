@@ -76,6 +76,8 @@ class SetupControls:
     """The menu of a picker; it carries the setting it picks."""
     back: ComponentHandler
     """The picker's Back button, which shows the panel again."""
+    repost: ComponentHandler
+    """The Repost button, which sends a posted Clash's message again."""
 
 
 def _on(enabled: bool) -> str:  # noqa: FBT001 - a flag read straight from a settings column
@@ -194,6 +196,16 @@ def setup_panel(settings: GuildClashSettings, controls: SetupControls, next_day:
             "Names and banner",
             f"Pattern: `{settings.naming_pattern}`",
             f"Banner: {_banner(settings.banner_url)}",
+        ),
+        Section(
+            components=[
+                block(
+                    "**Repost**",
+                    "Sends a posted Clash's message again, with every answer so far and the settings above.",
+                    "Deleting that message stops the Clash here. Repost resumes it.",
+                ),
+            ],
+            accessory=Button(style=ButtonStyle.SECONDARY, label="Repost", custom_id=controls.repost.custom_id()),
         ),
     )
 

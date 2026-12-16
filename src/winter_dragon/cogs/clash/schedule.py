@@ -102,6 +102,8 @@ class ClashPost(LifecycleModel, table=True):
     message_id: int = Field(sa_type=BigInteger)
     signature: str = ""
     """A digest of what the message shows, so it is only edited when that changes."""
+    abandoned: bool = False
+    """Whether someone deleted the message, which stops everything the bot does for this Clash until it is reposted."""
 
 
 class ScheduledEventLink(LifecycleModel, table=True):
@@ -265,10 +267,16 @@ def digest(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
-def post_of(session: Session, guild_id: Snowflake, clash: Clash) -> ClashPost | None:
-    """Return the guild's post of ``clash``, if it has one."""
+def stored_post(session: Session, guild_id: Snowflake, clash: Clash) -> ClashPost | None:
+    """Return the guild's post of ``clash``, abandoned or not, if it has one."""
     found = session.exec(alive(ClashPost).where(ClashPost.guild_id == int(guild_id), ClashPost.first_day_id == clash.first.id))
     return found.first()
+
+
+def post_of(session: Session, guild_id: Snowflake, clash: Clash) -> ClashPost | None:
+    """Return the guild's post of ``clash``, if it has one that isn't abandoned."""
+    post = stored_post(session, guild_id, clash)
+    return None if post is None or post.abandoned else post
 
 
 def event_of(session: Session, guild_id: Snowflake, day: ClashDay) -> ScheduledEventLink | None:

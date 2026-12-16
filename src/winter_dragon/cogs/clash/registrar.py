@@ -3,15 +3,23 @@
 lazy from typing import TYPE_CHECKING
 
 lazy from herogold.log import LoggerMixin
-lazy from sqlmodel import Session
-lazy from wd_db.extension.lifecycle import alive, create_or_restore
+lazy from sqlmodel import Session, col
+lazy from wd_db.extension.lifecycle import alive, upsert
 lazy from wd_discord import is_network_error
 
 from .brackets import results_of
 from .pool import draw_due, is_drawn, placed_user_ids, pool_of
 lazy from .board import DayListing, registration_board
 lazy from .placement import awaiting_approval
-lazy from .registration import ClashRegistration, apply_deadline, listed_on, registration_of, riot_ids_of
+lazy from .registration import (
+    ClashRegistration,
+    apply_deadline,
+    is_abandoned,
+    listed_on,
+    registration_of,
+    riot_ids_of,
+    stored_registration,
+)
 lazy from .schedule import clash_of, digest, open_clashes, post_of
 lazy from .settings import Posting, settings_of
 
@@ -35,7 +43,7 @@ if TYPE_CHECKING:
 class Registrar(LoggerMixin):
     """Keeps a guild's registration boards: one message per Clash, posted once and edited when what it shows changes.
 
-    A cancelled Clash gets no board, and neither does one the guild posted as a schedule.
+    A cancelled Clash gets no board, and neither does one the guild posted as a schedule or abandoned.
     """
 
     def __init__(self, client: Client, bind: Engine | Connection, controls: BoardControls) -> None:
@@ -54,7 +62,8 @@ class Registrar(LoggerMixin):
             with Session(self.bind) as session:
                 settings = settings_of(session, guild_id)
                 registration = registration_of(session, guild_id, clash)
-                wanted = settings.posts_board and not clash.cancelled and post_of(session, guild_id, clash) is None
+                posted = post_of(session, guild_id, clash) is not None or is_abandoned(session, guild_id, clash)
+                wanted = settings.posts_board and not clash.cancelled and not posted
                 if registration is not None:
                     changed = apply_deadline(session, registration, clash.days, settings, now)
                     changed = draw_due(session, registration, clash.days, settings, now) or changed
@@ -63,7 +72,7 @@ class Registrar(LoggerMixin):
             if registration is not None:
                 await self.refresh(guild_id, clash, now, show_region=regions)
             elif wanted:
-                await self._post(guild_id, settings, clash, now, show_region=regions)
+                await self.send(guild_id, settings, clash, now, show_region=regions)
 
     def _view(  # noqa: PLR0913 - the Clash with its registration, and how the guild shows it
         self,
@@ -74,7 +83,9 @@ class Registrar(LoggerMixin):
         now: datetime,
         *,
         show_region: bool,
+        answers: bool,
     ) -> Container:
+        """Return the board of ``clash``; ``answers`` decides whether it has the buttons to register."""
         days = [self.day_listing(session, registration, day) for day in clash.days]
         return registration_board(
             clash,
@@ -83,7 +94,7 @@ class Registrar(LoggerMixin):
             self.controls,
             now,
             show_region=show_region,
-            answers=settings.posting is Posting.REGISTRATION if registration is None else registration.takes_answers,
+            answers=answers,
         )
 
     def day_listing(self, session: Session, registration: ClashRegistration | None, day: ClashDay) -> DayListing:
@@ -104,35 +115,42 @@ class Registrar(LoggerMixin):
             results=results_of(session, registration, day),
         )
 
-    async def _post(
+    async def send(
         self,
         guild_id: Snowflake,
         settings: GuildClashSettings,
         clash: Clash,
         now: datetime,
         *,
-        show_region: bool,
-    ) -> None:
-        """Send the board of ``clash`` to the guild's Clash channel and remember it; a guild without a channel has none."""
+        show_region: bool | None = None,
+    ) -> bool:
+        """Send the board of ``clash`` to the guild's Clash channel and remember it in place of an earlier one.
+
+        The answers given on an earlier board stay. Return whether it was sent: a guild without a channel gets none.
+        """
         if settings.channel_id is None:
-            return
+            return False
+        answers = settings.posting is Posting.REGISTRATION
         with Session(self.bind) as session:
-            board = self._view(session, settings, clash, None, now, show_region=show_region)
+            earlier = stored_registration(session, guild_id, clash)
+            regions = self._regions(session, guild_id, now) if show_region is None else show_region
+            board = self._view(session, settings, clash, earlier, now, show_region=regions, answers=answers)
         sent = await self.client.channels.partial(settings.channel_id).send(components=[board])
         if is_network_error(sent):
             self.logger.warning(t"Could not post the {clash.title} registration board in guild {guild_id}: {sent}")
-            return
+            return False
         record = ClashRegistration(
             guild_id=int(guild_id),
             first_day_id=clash.first.id or 0,
             channel_id=settings.channel_id,
             message_id=int(sent.id),
             signature=digest(board.model_dump_json(exclude_none=True)),
-            takes_answers=settings.posting is Posting.REGISTRATION,
+            takes_answers=answers,
         )
         with Session(self.bind) as session:
-            create_or_restore(session, record)
+            upsert(session, record)
             session.commit()
+        return True
 
     async def refresh(self, guild_id: Snowflake, clash: Clash, now: datetime, *, show_region: bool | None = None) -> None:
         """Edit the guild's board of ``clash`` when what it shows changed; a Clash without a board is left alone."""
@@ -142,7 +160,8 @@ class Registrar(LoggerMixin):
             if registration is None:
                 return
             regions = self._regions(session, guild_id, now) if show_region is None else show_region
-            board = self._view(session, settings, clash, registration, now, show_region=regions)
+            answers = registration.takes_answers
+            board = self._view(session, settings, clash, registration, now, show_region=regions, answers=answers)
             session.expunge_all()
         signature = digest(board.model_dump_json(exclude_none=True))
         if signature == registration.signature:
@@ -162,7 +181,8 @@ class Registrar(LoggerMixin):
     def _regions(self, session: Session, guild_id: Snowflake, now: datetime) -> bool:
         """Whether the guild's boards of Clashes that aren't over are on more than one platform."""
         platforms = set()
-        for registration in session.exec(alive(ClashRegistration).where(ClashRegistration.guild_id == int(guild_id))):
+        posted = alive(ClashRegistration).where(ClashRegistration.guild_id == int(guild_id), ~col(ClashRegistration.abandoned))
+        for registration in session.exec(posted):
             clash = clash_of(session, registration.first_day_id)
             if clash is not None and clash.ends_at > now:
                 platforms.add(clash.platform)

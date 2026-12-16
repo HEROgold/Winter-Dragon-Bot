@@ -178,10 +178,12 @@ def bench_count(session: Session, user_id: int, before: datetime) -> int:
     A week counts when a drawn day had the member in its pool and gave them no place, or placed them in a drawn team short
     of five that didn't play together; see :func:`sat_out_together`. So does a week they gave up their
     spot. Playing in any team resets the count, so the newest weeks are read first and the count stops at the first one
-    the member played.
+    the member played. An abandoned Clash counts as neither, as if the guild never had it.
     """
+    ignored = {row.id for row in session.exec(alive(ClashRegistration).where(col(ClashRegistration.abandoned)))}
+    gave_up = session.exec(alive(ClashGaveUp).where(ClashGaveUp.user_id == user_id))
     played: set[int] = set()
-    benched = {row.day_id for row in session.exec(alive(ClashGaveUp).where(ClashGaveUp.user_id == user_id))}
+    benched = {row.day_id for row in gave_up if row.registration_id not in ignored}
     for player in session.exec(
         alive(ClashEntryPlayer).where(
             ClashEntryPlayer.user_id == user_id,
@@ -190,14 +192,14 @@ def bench_count(session: Session, user_id: int, before: datetime) -> int:
     ):
         # An entry is soft-deleted once Riot's bracket takes it over, but its players stay: they played.
         entry = session.get(ClashEntry, player.entry_id)
-        if entry is not None:
+        if entry is not None and entry.registration_id not in ignored:
             (benched if sat_out_together(session, entry) else played).add(entry.day_id)
     for pooled in session.exec(alive(ClashPoolMember).where(ClashPoolMember.user_id == user_id)):
         drawn = alive(ClashDraw).where(
             ClashDraw.registration_id == pooled.registration_id,
             ClashDraw.day_id == pooled.day_id,
         )
-        if session.exec(drawn).first() is not None:
+        if pooled.registration_id not in ignored and session.exec(drawn).first() is not None:
             benched.add(pooled.day_id)
     days = [day for day in session.exec(alive(ClashDay)) if day.id in played | benched and day.starts_at < before]
     count = 0

@@ -134,6 +134,10 @@ _Avoid_: Clash tournament, Day 1/Day 2 (alone)
 A guild's preparation for one Clash day: the teams it enters, their members' confirmations, and its clash pool. It is not a tournament; a tournament starts once Riot puts the guild's teams in a bracket.
 _Avoid_: Clash signup, Clash tournament
 
+**Abandoned Clash**:
+A Clash whose message a guild deleted. Its registration stops where it was and it counts for nobody's bench, until the guild reposts the message and it resumes with every answer it had.
+_Avoid_: Skipped Clash, cancelled Clash (Riot cancels a Clash, a guild abandons one)
+
 **Confirmation**:
 A member's answer, for one Clash day, that they will play. A captain who enters a team confirms by doing so, and a member who joins by themselves confirms by joining. Leaving the day says they won't play, and so does no answer by the deadline.
 _Avoid_: Ready, check-in, RSVP
