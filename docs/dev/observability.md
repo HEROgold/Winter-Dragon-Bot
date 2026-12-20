@@ -60,13 +60,14 @@ the server; Grafana picks up the new file within a minute.
 
 ## Traces in Sentry
 
-The bot reports to the Sentry environment set in `sentry.ini` (`production` on the VPS). Under **Performance**, each
-transaction is one of these:
+The bot reports to the Sentry environment set in `sentry.ini` (`production` on the VPS). Sentry 3 has no transactions,
+so each unit below is a root span (its `sentry.op` attribute is the operation), and the spans inside it share its
+trace. Each root span is one of these:
 
 | Operation | Name | What it covers |
 |---|---|---|
 | `discord.interaction` | `/stats reset`, `/pet (autocomplete)`, `component tourney-leave` | One command, autocomplete, button or modal, from dispatch to reply. |
-| `discord.listener` | the listener, like `AutoChannels.on_voice_state_update` | One listener's call for one gateway event, tagged `discord.event`. |
+| `discord.listener` | the listener, like `AutoChannels.on_voice_state_update` | One listener's call for one gateway event, with the event in its `discord.event` attribute. |
 | `task.periodic` | `Cog.task`, like `Reminders.deliver_due` | One tick of a periodic task. |
 
 Inside a transaction, each REST call is an `http.client` span named by its route (`GET /channels/{channel_id}`) and

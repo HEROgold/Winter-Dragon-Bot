@@ -296,16 +296,16 @@ class Client(LoggerMixin):
 
         name = f"{method} {resolved.shape}"
         start = time.perf_counter()
-        with sentry_sdk.start_span(op=REST, name=name) as span:
-            span.set_data("http.request.method", method)
+        with sentry_sdk.start_span(name=name, attributes={"sentry.op": REST, "http.request.method": method}) as span:
             try:
                 response = await handler.send(send_once)
             except MaxRetriesExceededError:
                 self.logger.exception(t"Giving up on {method} {path} after {RateLimit.max_retries} rate-limit retries")
-                span.set_status("resource_exhausted")
+                span.status = "error"
                 Telemetry.timing(Timing(kind=REST, name=name, seconds=time.perf_counter() - start, outcome="429"))
                 return ApiResponseError(code=0, message="Exceeded rate-limit retries")
-            span.set_http_status(response.status_code)
+            span.set_attribute("http.response.status_code", response.status_code)
+            span.status = "error" if response.is_error else "ok"
         Telemetry.timing(
             Timing(kind=REST, name=name, seconds=time.perf_counter() - start, outcome=str(response.status_code)),
         )

@@ -733,7 +733,7 @@ Sentry setup for the bot, the web dashboard and the client library, and the tran
 - module names: HTTPX_INTEGRATIONS
 - `traces_sampler(context: dict[str, Any]) -> float` — Return the share of transactions like ``context`` to send: listeners at their own rate, the rest at the main one.
 - `httpx_integrations() -> Generator[Integration]` — Yield each of :data:`HTTPX_INTEGRATIONS` that can load; one that can't wouldn't be enabled anyway.
-- `@contextmanager transaction(op: TraceOp, name: str) -> Generator[Span]` — Trace the block as one ``op`` transaction named ``name``, in a scope of its own.
+- `@contextmanager transaction(op: TraceOp, name: str) -> Generator[Span]` — Trace the block as one ``op`` root span named ``name``, in a scope of its own.
 
 ### `class TraceOp(enum.StrEnum)`
 What a transaction traces; Sentry groups and samples transactions by it.

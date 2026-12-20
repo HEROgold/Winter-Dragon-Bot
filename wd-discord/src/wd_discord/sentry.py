@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     lazy from collections.abc import Generator
 
     lazy from sentry_sdk.integrations import Integration
-    lazy from sentry_sdk.tracing import Span
+    lazy from sentry_sdk.traces import Span
 
 
 HTTPX_INTEGRATIONS = (
@@ -75,16 +75,20 @@ def httpx_integrations() -> Generator[Integration]:
 
 @contextmanager
 def transaction(op: TraceOp, name: str) -> Generator[Span]:
-    """Trace the block as one ``op`` transaction named ``name``, in a scope of its own.
+    """Trace the block as one ``op`` root span named ``name``, in a scope of its own.
 
-    The bot runs each interaction, listener and tick in its own task; the isolation scope keeps the tags one sets from
-    leaking into the next. How long it took goes to :class:`~wd_discord.telemetry.Telemetry` too, ``error`` when the
-    block raised.
+    Sentry 3 has no transactions. A span with no parent (``parent_span=None``) starts a trace segment, which Sentry
+    groups and samples by its ``op``. The bot runs each interaction, listener and tick in its own task; the isolation
+    scope keeps the attributes one sets from leaking into the next. How long it took goes to
+    :class:`~wd_discord.telemetry.Telemetry` too, ``error`` when the block raised.
     """
     start = time.perf_counter()
     outcome = "error"
     try:
-        with sentry_sdk.isolation_scope(), sentry_sdk.start_transaction(op=op, name=name, source="task") as traced:
+        with (
+            sentry_sdk.isolation_scope(),
+            sentry_sdk.start_span(name=name, parent_span=None, attributes={"sentry.op": op}) as traced,
+        ):
             yield traced
         outcome = "ok"
     finally:
@@ -99,12 +103,9 @@ class Sentry:
         sentry_sdk.init(
             environment=SentrySettings.environment.value,
             dsn=SentrySettings.resolved_dsn(),
-            # Add data like request headers and IP for users,
-            # see https://docs.sentry.io/platforms/python/data-management/data-collected/ for more info
-            send_default_pii=True,
-            _experiments={
-                "enable_logs": True,
-            },
+            # Keep the user's IP (see set_user below); the other categories stay at Sentry's defaults.
+            # https://docs.sentry.io/platforms/python/configuration/options/#data_collection lists them.
+            data_collection={"user_info": True},
             traces_sampler=traces_sampler,
             # Profile only while a sampled transaction runs, in the share of processes sentry.ini asks for (none by
             # default): docs/dev/observability.md says when to turn it on.

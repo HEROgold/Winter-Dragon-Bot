@@ -232,11 +232,11 @@ class Bot(LoggerMixin):
     async def _invoke_listener(self, handler: Callable[..., Awaitable[None]], event_name: str, payload: object) -> None:
         """Run the listener ``handler`` on the ``event_name`` ``payload`` through :data:`~wd_bot.guard.dispatch_guard`.
 
-        Each call is a Sentry transaction named after the listener, tagged with the event.
+        Each call is a Sentry root span named after the listener, with the event as its ``discord.event`` attribute.
         """
         name = handler.__qualname__
         with transaction(TraceOp.LISTENER, name) as traced:
-            traced.set_tag("discord.event", event_name)
+            traced.set_attribute("discord.event", event_name)
             await dispatch_guard.run(f"listener '{name}'", lambda: handler(payload))
 
     async def reload_extension(self, module_name: str) -> None:

@@ -16,7 +16,7 @@ stale (or wrong), and the next `uv sync`/`uv run` either ignores your change or 
 
 ```bash
 # add to a specific workspace member (preferred — this is a monorepo)
-uv add --package wd-discord "sentry-sdk>=2.61.0"
+uv add --package wd-discord "sentry-sdk>=3"
 
 # remove from a member
 uv remove --package wd-discord sentry-sdk
