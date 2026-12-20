@@ -109,6 +109,17 @@ async def test_fetching_roles_replaces_the_cached_roles() -> None:
     assert [role.name for role in guild.roles or []] == ["new"]
 
 
+def test_store_all_picks_the_writer_by_model_type() -> None:
+    from wd_discord.resources.guild import Emoji, Role
+
+    client = connected()
+    client.cache.store_all(Snowflake(7), Emoji, [Emoji.model_validate({"id": "30", "name": "wave"})])
+    client.cache.store_all(Snowflake(7), Role, [])  # an empty answer still replaces the roles
+    guild = client.guilds.partial(7)
+    assert [emoji.id for emoji in guild.emojis or []] == [Snowflake(30)]
+    assert list(guild.roles or []) == []
+
+
 def test_a_member_s_roles_are_full_when_the_cache_knows_them() -> None:
     from wd_discord import PartialRole
 
