@@ -8,8 +8,11 @@ from sqlmodel import Session, select
 from wd_bot.testing import detached_cog
 from wd_db.extension.lifecycle import alive
 from wd_discord.errors import ApiResponseError, JsonErrorCode
+from wd_discord.permissions import Permissions
 from wd_discord.testing import RecordingClient, member_json, message_json
+from wd_types.clock import utc_now
 
+from winter_dragon.cogs.clash.cog import Clash
 from winter_dragon.cogs.clash.cards import clash_post, next_clash_line
 from winter_dragon.cogs.clash.registration import ClashRegistration
 from winter_dragon.cogs.clash.registration_cog import ClashRegistrations
@@ -25,6 +28,7 @@ from winter_dragon.cogs.clash.schedule import (
 )
 from winter_dragon.cogs.clash.schedule_cog import ClashSchedule
 from winter_dragon.cogs.clash.settings import GuildClashSettings, Posting, change_settings
+from winter_dragon.cogs.riot.client import RiotUnavailable
 from winter_dragon.cogs.riot.api import ClashPhase, ClashTournament
 from winter_dragon.cogs.riot.linking import LinkedAccount, ProvenBy
 from winter_dragon.cogs.riot.routing import Platform
@@ -34,6 +38,7 @@ from winter_dragon.cogs.riot.testing import FakeRiotClient
 if TYPE_CHECKING:
     from collections.abc import Generator
 
+    from conftest import ComponentInteractionFactory
     from sqlalchemy import Engine
 
 GUILD = 77
@@ -588,4 +593,81 @@ async def test_with_posts_off_only_the_posted_clash_gets_events_for_new_days(
     await _both_checks(engine, discord, riot, NOW + timedelta(hours=24))
 
     assert [event.json["name"] for event in _events(discord)] == ["Worlds Clash Day 1", "Worlds Clash Day 2"]
+    assert len(_posts(discord)) == 1
+
+
+def _clash_cog(engine: Engine, client: RecordingClient, riot: FakeRiotClient) -> Clash:
+    cog = detached_cog(Clash, engine=engine, client=client)
+    cog.riot = lambda: riot  # type: ignore[method-assign]
+    return cog
+
+
+def _pick_posting(make: "ComponentInteractionFactory", value: str) -> Any:  # noqa: ANN401 - the interaction under test
+    return make("clash-pick:posting", guild_id=GUILD, permissions=Permissions.MANAGE_GUILD, values=[value])
+
+
+@pytest.fixture
+def coming() -> FakeRiotClient:
+    """Return a Riot that lists a Clash starting in five days, whatever today is."""
+    fake = FakeRiotClient()
+    fake.tournaments[Platform.EUW1] = [_tournament(201, "worlds", "day_1", utc_now() + timedelta(days=5))]
+    return fake
+
+
+async def test_turning_posting_on_announces_at_once(
+    engine: Engine,
+    coming: FakeRiotClient,
+    discord: RecordingClient,
+    make_component_interaction: "ComponentInteractionFactory",
+) -> None:
+    _link(engine, 3, Platform.EUW1)
+    with Session(engine) as session:
+        change_settings(session, GUILD, channel_id=CHANNEL)
+        session.commit()
+
+    await Clash.pick_menu.invoke(
+        _clash_cog(engine, discord, coming),
+        _pick_posting(make_component_interaction, "schedule"),
+        ["posting"],
+    )
+
+    assert len(_posts(discord)) == 1
+    assert len(_events(discord)) == 1
+
+
+async def test_changing_what_is_posted_while_on_waits_for_the_next_check(
+    engine: Engine,
+    coming: FakeRiotClient,
+    discord: RecordingClient,
+    make_component_interaction: "ComponentInteractionFactory",
+) -> None:
+    _link(engine, 3, Platform.EUW1)
+    _enable(engine)
+    cog = _clash_cog(engine, discord, coming)
+
+    await Clash.pick_menu.invoke(cog, _pick_posting(make_component_interaction, "registration"), ["posting"])
+
+    assert _posts(discord) == []
+
+
+async def test_a_riot_outage_still_answers_the_panel(
+    engine: Engine,
+    coming: FakeRiotClient,
+    discord: RecordingClient,
+    make_component_interaction: "ComponentInteractionFactory",
+) -> None:
+    _link(engine, 3, Platform.EUW1)
+    with Session(engine) as session:
+        change_settings(session, GUILD, channel_id=CHANNEL)
+        store_days(session, Platform.EUW1, coming.tournaments[Platform.EUW1])
+        session.commit()
+    coming.down = True
+
+    await Clash.pick_menu.invoke(
+        _clash_cog(engine, discord, coming),
+        _pick_posting(make_component_interaction, "schedule"),
+        ["posting"],
+    )
+
+    assert discord.interaction_responses()
     assert len(_posts(discord)) == 1

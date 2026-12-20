@@ -225,13 +225,17 @@ async def fetch_days(
     riot: Callable[[], RiotApi],
     platforms: Iterable[Platform],
     now: datetime,
+    *,
+    force: bool = False,
 ) -> dict[Platform, RiotUnavailable]:
     """Read the Clashes of each of ``platforms`` not read lately from Riot, and store their days.
+
+    With ``force`` every platform is read, however lately it was.
 
     Return why Riot couldn't answer, by platform; such a platform keeps its stored days and is asked again next time.
     """
     with Session(bind) as session:
-        stale = stale_platforms(session, platforms, now)
+        stale = sorted(set(platforms)) if force else stale_platforms(session, platforms, now)
     failed: dict[Platform, RiotUnavailable] = {}
     if not stale:
         return failed
