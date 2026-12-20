@@ -6,7 +6,7 @@ lazy from confkit import Config as CKConfig
 lazy from confkit.sentinels import UNSET
 lazy from confkit.watcher import FileWatcher
 
-lazy from .parser import OperatorFiles
+lazy from .parser import OperatorFiles, SortedIniParser
 
 
 if TYPE_CHECKING:
@@ -29,14 +29,16 @@ class Config[T](CKConfig[T]):
         """Give this scope its own ``file``, so no other scope's parser overwrites it.
 
         confkit's ``__init_subclass__`` copies the parent's parser and read-state; both are reset here so this
-        scope detects its own parser and reads ``file``. ``operator`` registers ``file`` with
+        scope reads ``file`` with its own parser. An ``.ini`` file gets a :class:`SortedIniParser`, so every write
+        lists sections and keys alphabetically; other formats get confkit's own parser. ``operator`` registers ``file`` with
         :class:`OperatorFiles` for the first-launch check. ``optional`` makes the file's existence the switch:
         without it the in-code defaults apply and nothing is written; once it exists (even empty) it's read and
         confkit fills in the missing defaults.
         """
         # Pretty sure this is not required. Simply using set_file() + new subclass should be enough.
         cls.set_file(file)
-        cls._parser = UNSET
+        # confkit picks a parser by extension when _parser is UNSET; it has no hook to swap in our ini parser.
+        cls._parser = SortedIniParser() if file.suffix.lower() == ".ini" else UNSET
         cls._has_read_config = False
         if optional:
             cls.write_on_edit = file.exists()

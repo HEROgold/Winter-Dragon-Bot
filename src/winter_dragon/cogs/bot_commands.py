@@ -24,9 +24,14 @@ def describe_sync_status(registry: CommandRegistry) -> Generator[str]:
             status = "synced" if registry.is_synced(scope, entry.command.name) else "pending"
             yield f"{entry.command.name} ({scope}): {status}"
 
+
 def describe_sync_status_embed(registry: CommandRegistry) -> Embed:
     """Return an embed describing the sync status of every registered command."""
-    return Embed(title="Registered commands", description="\n".join(describe_sync_status(registry)) or "No commands registered.")
+    return Embed(
+        title="Registered commands",
+        description="\n".join(describe_sync_status(registry)) or "No commands registered.",
+    )
+
 
 class BotCommands(
     GroupCog,
