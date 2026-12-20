@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 import sentry_sdk
 from httpxyz import AsyncClient, MockTransport, Request, Response
+from sentry_sdk.integrations.logging import LoggingIntegration
 from wd_config.discord import RateLimit
 from wd_config.sentry import SentrySettings
 from wd_discord import Client, Token
@@ -88,10 +89,10 @@ async def test_a_rest_call_is_a_span_of_the_transaction(traced: list[SpanJSON]) 
         (span["attributes"]["sentry.op"], span["name"], span["status"], span["parent_span_id"] == root["span_id"])
         for span in rest
     ]
-    # Discord's 404 is an answer, not a failure of the call, but Sentry 3 knows only "ok" and "error".
+    # Discord's 404 is an answer, not a failure of the call.
     assert spans == [
         ("http.client", "GET /channels/{channel_id}", "ok", True),
-        ("http.client", "GET /channels/{other}", "error", True),
+        ("http.client", "GET /channels/{other}", "ok", True),
     ]
     assert [span["attributes"]["http.response.status_code"] for span in rest] == [200, 404]
     assert [span["attributes"]["http.request.method"] for span in rest] == ["GET", "GET"]
@@ -155,6 +156,37 @@ def test_sentry_init_uses_only_options_sentry_3_knows(monkeypatch: pytest.Monkey
 
     assert seen["data_collection"] == {"user_info": True}
     assert not {"send_default_pii", "_experiments", "before_send_transaction"} & seen.keys()
+
+
+def test_stdlib_log_records_still_reach_sentry_as_logs() -> None:
+    """Sentry 3 dropped ``enable_logs``; only an explicit LoggingIntegration forwards stdlib records."""
+    import logging
+
+    sent: list[str] = []
+    scope = sentry_sdk.get_global_scope()
+    previous = scope.client
+    sentry_sdk.init(
+        dsn="https://key@sentry.example/1",
+        integrations=[LoggingIntegration()],
+        before_send_log=lambda log, _hint: sent.append(log["body"]) or log,
+    )
+    try:
+        logging.getLogger("wd_test_logs").warning("forwarded")
+        sentry_sdk.flush()
+    finally:
+        scope.set_client(previous)
+
+    assert sent == ["forwarded"]
+
+
+def test_sentry_init_enables_the_logging_integration(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict[str, Any] = {}
+    monkeypatch.setattr(sentry_sdk, "init", lambda **options: seen.update(options))
+    monkeypatch.setattr(sentry_sdk, "set_user", lambda _: None)
+
+    Sentry()
+
+    assert [type(integration) for integration in seen["integrations"]] == [LoggingIntegration]
 
 
 @pytest.mark.usefixtures("rates")

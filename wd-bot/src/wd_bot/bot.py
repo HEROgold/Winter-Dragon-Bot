@@ -134,7 +134,7 @@ class Bot(LoggerMixin):
         interaction never goes unanswered. A failed autocomplete has no message to reply with: the user just sees no
         suggestions.
 
-        Each one is a Sentry transaction named after what it ran (:func:`~wd_bot.tracing.interaction_name`).
+        Each one is a Sentry root span named after what it ran (:func:`~wd_bot.tracing.interaction_name`).
         """
         with transaction(TraceOp.INTERACTION, interaction_name(interaction)):
             match interaction:

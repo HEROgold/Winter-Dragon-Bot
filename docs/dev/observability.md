@@ -70,18 +70,19 @@ trace. Each root span is one of these:
 | `discord.listener` | the listener, like `AutoChannels.on_voice_state_update` | One listener's call for one gateway event, with the event in its `discord.event` attribute. |
 | `task.periodic` | `Cog.task`, like `Reminders.deliver_due` | One tick of a periodic task. |
 
-Inside a transaction, each REST call is an `http.client` span named by its route (`GET /channels/{channel_id}`) and
-each database query is a `db` span. To find what makes a command slow, open its transaction and look for the longest
-span.
+Inside a root span, each REST call is an `http.client` span named by its route (`GET /channels/{channel_id}`) and
+each database query is a `db` span. A REST span is `error` for a 5xx or exhausted rate-limit retries; a 4xx is Discord's
+answer and stays `ok`, and its `http.response.status_code` attribute holds the code. To find what makes a command slow,
+open its trace and look for the longest span.
 
-`sentry.ini` sets how many transactions are sent:
+`sentry.ini` sets how many root spans are sent:
 
 | Setting | Default | Meaning |
 |---|---|---|
 | `traces_sample_rate` | 1.0 | The share of interactions and periodic ticks traced. |
 | `listener_traces_sample_rate` | 0.05 | The share of listener calls traced; some events arrive many times a second. |
 
-The dashboard sends one `http.server` transaction per request, at `traces_sample_rate`.
+The dashboard sends one `http.server` root span per request, at `traces_sample_rate`.
 
 ## Profiling
 

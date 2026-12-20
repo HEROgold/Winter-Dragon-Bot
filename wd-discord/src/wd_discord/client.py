@@ -305,7 +305,8 @@ class Client(LoggerMixin):
                 Telemetry.timing(Timing(kind=REST, name=name, seconds=time.perf_counter() - start, outcome="429"))
                 return ApiResponseError(code=0, message="Exceeded rate-limit retries")
             span.set_attribute("http.response.status_code", response.status_code)
-            span.status = "error" if response.is_error else "ok"
+            # A 4xx is Discord's answer, not a failed call; Sentry 3 knows only "ok" and "error".
+            span.status = "error" if response.is_server_error else "ok"
         Telemetry.timing(
             Timing(kind=REST, name=name, seconds=time.perf_counter() - start, outcome=str(response.status_code)),
         )
