@@ -1140,8 +1140,8 @@ match-v5's ``MatchDto``: one game.
 ## `winter_dragon.cogs.riot.client` — `src/winter_dragon/cogs/riot/client.py`
 Ask Riot's API about accounts, ranks, Clash and games.
 
-- module names: NOT_FOUND, KEY_REFUSED, LOL, KEY_HEADER, ACCOUNT, ACTIVE_REGION, SUMMONER, LEAGUE_ENTRIES,
-  CLASH_TOURNAMENTS, CLASH_PLAYERS, CLASH_TEAM, MATCH_IDS, MATCH
+- module names: NOT_FOUND, KEY_REFUSED, TOO_MANY_REQUESTS, LOL, KEY_HEADER, ACCOUNT, ACTIVE_REGION, SUMMONER,
+  LEAGUE_ENTRIES, CLASH_TOURNAMENTS, CLASH_PLAYERS, CLASH_TEAM, MATCH_IDS, MATCH, SHARED_LIMIT
 
 ### `class RiotUnavailable(BaseError)`
 Riot couldn't be asked, refused, or answered something unexpected; the message says which, for the user.
@@ -1159,6 +1159,13 @@ The Riot API calls features make; :class:`RiotClient` sends them, the fake clien
 - `async clash_team(platform: Platform, team_id: str) -> ClashTeam | RiotUnavailable | None` — clash-v1: the Clash team ``team_id`` on ``platform``.
 - `async match_ids(platform: Platform, puuid: Puuid, *, queue: int | None=None, start: int=0, count: int=20, start_time: datetime | None=None) -> list[str] | RiotUnavailable` — match-v5: the IDs of the latest games of ``puuid``, newest first; filtered by ``queue`` and ``start_time``.
 - `async match(platform: Platform, match_id: str) -> Match | RiotUnavailable | None` — match-v5: the game ``match_id``, played on ``platform``.
+
+### `@dataclass class RateLimit`
+Spaces requests so a key stays under Riot's limits, counted apart for each route.
+
+- fields: limits: tuple[tuple[int, float], ...], clock: Callable[[], float], sleep: Callable[[float], Awaitable[None]]
+- `@classmethod of_key() -> RateLimit` — Return the limits :class:`RiotSettings` names.
+- `async wait(route: str) -> None` — Return when one more request to ``route`` fits every limit, and count it.
 
 ### `class RiotClient(LoggerMixin)`
 Asks Riot's API; use as ``async with RiotClient() as riot``.
@@ -1295,7 +1302,7 @@ Settings for the Riot API client, in its ``cogs.ini`` section.
 ### `class RiotSettings`
 The bot's Riot API key, and how it talks to Riot.
 
-- attributes: api_key, account_route, request_timeout
+- attributes: api_key, account_route, request_timeout, requests_per_second, requests_per_two_minutes, max_retry_wait
 
 ### `class NeedsRiot`
 Mixed into a cog that asks Riot, so the cog is only loaded once the bot has a Riot API key.
