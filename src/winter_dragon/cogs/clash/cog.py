@@ -35,6 +35,7 @@ lazy from wd_discord.permissions import Permissions
 lazy from wd_errors import Refused
 lazy from wd_types.clock import utc_now
 
+lazy from winter_dragon.cogs.riot.client import RiotApi, RiotClient
 lazy from winter_dragon.cogs.riot.linking import (
     LINKED_CHANNEL,
     LINKING_PAGE,
@@ -418,12 +419,22 @@ class Clash(NeedsRiot, GroupCog, name="clash", description="League of Legends Cl
         changes: Mapping[str, object],
     ) -> None:
         """Store ``changes`` for the guild, then replace the message ``interaction`` came from with the panel."""
+        now = utc_now()
         with Session(self.bind) as session:
+            was_off = settings_of(session, guild_id).posting is Posting.OFF
             if changes:
                 change_settings(session, guild_id, **changes)
                 session.commit()
-            panel = setup_panel(settings_of(session, guild_id), self.controls, next_day(session, utc_now()))
+            stored = settings_of(session, guild_id)
+            is_on = stored.posting is not Posting.OFF
+            panel = setup_panel(stored, self.controls, next_day(session, now))
+        if was_off and is_on:
+            await Announcer(self.bot.client, self.bind).announce_now(self.riot, guild_id, now)
         await interaction.update(components=[panel])
+
+    def riot(self) -> RiotApi:
+        """Return the client the bot asks Riot with; tests replace it with a fake."""
+        return RiotClient()  # ty: ignore[invalid-explicit-return]
 
 
 def _hours(text: str) -> int | None:

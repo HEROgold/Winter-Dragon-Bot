@@ -12,18 +12,29 @@ lazy from wd_discord.resources.guild import GuildScheduledEventParams, Scheduled
 
 lazy from .cards import clash_post, day_name, event_name
 lazy from .registration import is_abandoned, registration_of
-lazy from .schedule import ClashPost, ScheduledEventLink, ScheduleSettings, digest, event_of, open_clashes, post_of
+lazy from .schedule import (
+    ClashPost,
+    ScheduledEventLink,
+    ScheduleSettings,
+    digest,
+    event_of,
+    fetch_days,
+    guild_platforms,
+    open_clashes,
+    post_of,
+)
 lazy from .settings import GuildClashSettings, Posting, settings_of
 
 
 if TYPE_CHECKING:
-    lazy from collections.abc import Collection
+    lazy from collections.abc import Callable, Collection
     lazy from datetime import datetime
 
     lazy from sqlalchemy import Connection, Engine
     lazy from wd_discord.client import Client
     lazy from wd_discord.snowflake import Snowflake
 
+    lazy from winter_dragon.cogs.riot.client import RiotApi
     lazy from winter_dragon.cogs.riot.routing import Platform
 
     from .schedule import Clash, ClashDay
@@ -57,6 +68,16 @@ class Announcer(LoggerMixin):
         regions = len({clash.platform for clash in clashes}) > 1
         for clash in clashes:
             await self.announce_clash(guild_id, settings, clash, now, show_region=regions)
+
+    async def announce_now(self, riot: Callable[[], RiotApi], guild_id: Snowflake, now: datetime) -> None:
+        """Read the Clashes of the guild's platforms from Riot, whatever was read lately, then announce them.
+
+        When Riot can't answer a platform, its stored days are announced.
+        """
+        platforms = await guild_platforms(self.client, self.bind, guild_id)
+        for platform, why in (await fetch_days(self.bind, riot, platforms, now, force=True)).items():
+            self.logger.warning(t"Could not read the {platform} Clash schedule: {why}")
+        await self.announce(guild_id, platforms, now)
 
     async def announce_clash(  # noqa: PLR0913 - the guild with its settings, the Clash, and how to show it
         self,

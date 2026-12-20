@@ -145,6 +145,7 @@ Posts a guild's Clashes and makes their Discord events, edits them as days chang
 Announces Clashes in guilds: one post per Clash in the guild's Clash channel, and one Discord event per day.
 
 - `async announce(guild_id: Snowflake, platforms: Collection[Platform], now: datetime) -> None` — Post each Clash the guild's platforms have and make an event for each of its days, as of ``now``.
+- `async announce_now(riot: Callable[[], RiotApi], guild_id: Snowflake, now: datetime) -> None` — Read the Clashes of the guild's platforms from Riot, whatever was read lately, then announce them.
 - `async announce_clash(guild_id: Snowflake, settings: GuildClashSettings, clash: Clash, now: datetime, *, show_region: bool, relink: bool=False) -> None` — Post ``clash`` and make an event for each of its days, as of ``now``; an abandoned Clash is left alone.
 - `async remove_events(guild_id: Snowflake, clash: Clash) -> None` — Delete the guild's events of ``clash``; one Discord won't delete is kept, for a next try.
 - `async send(guild_id: Snowflake, settings: GuildClashSettings, clash: Clash, *, show_region: bool) -> str | None` — Send a new post of ``clash`` and remember it in place of an earlier one.
@@ -275,6 +276,7 @@ Cog for League of Legends Clash.
 - `@Cog.component async repost_button(interaction: ComponentInteraction) -> None` — Send the guild's posted Clash again, asking which when there are several.
 - `@Cog.component async repost_pick(interaction: ComponentInteraction) -> None` — Send the picked Clash again.
 - `@Cog.modal async form_submit(interaction: ModalSubmitInteraction, setting: str) -> None` — Store the deadline, or the naming pattern and banner, a form was submitted with, and show the panel again.
+- `riot() -> RiotApi` — Return the client the bot asks Riot with; tests replace it with a fake.
 
 ## `winter_dragon.cogs.clash.joining` — `src/winter_dragon/cogs/clash/joining.py`
 Joining a Clash day: a captain enters a team, a member joins one or any team, and a member leaves the day again.
@@ -577,7 +579,7 @@ The Clash schedule: the Clash days Riot lists, and what a guild posts and makes 
 - `group_clashes(days: Iterable[ClashDay]) -> list[Clash]` — Return ``days`` grouped into Clashes: days on one platform with one name and theme, starting close together.
 - `store_days(session: Session, platform: Platform, tournaments: Iterable[ClashTournament]) -> list[ClashDay]` — Store the Clash days ``tournaments`` list on ``platform``, updating those stored before; return them. The caller commits.
 - `stale_platforms(session: Session, platforms: Iterable[Platform], now: datetime) -> list[Platform]` — Return those of ``platforms`` whose Clashes weren't read from Riot within :attr:`ScheduleSettings.check_hours`.
-- `async fetch_days(bind: Engine | Connection, riot: Callable[[], RiotApi], platforms: Iterable[Platform], now: datetime) -> dict[Platform, RiotUnavailable]` — Read the Clashes of each of ``platforms`` not read lately from Riot, and store their days.
+- `async fetch_days(bind: Engine | Connection, riot: Callable[[], RiotApi], platforms: Iterable[Platform], now: datetime, *, force: bool=False) -> dict[Platform, RiotUnavailable]` — Read the Clashes of each of ``platforms`` not read lately from Riot, and store their days.
 - `open_clashes(session: Session, platforms: Iterable[Platform], now: datetime) -> list[Clash]` — Return the Clashes stored on ``platforms`` that aren't over at ``now``, earliest first.
 - `next_day(session: Session, now: datetime) -> ClashDay | None` — Return the next Clash day that starts after ``now`` and isn't cancelled, on any platform.
 - `digest(text: str) -> str` — Return a short digest of ``text``, to tell when what a post shows changed.
