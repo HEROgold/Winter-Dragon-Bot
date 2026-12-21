@@ -15,7 +15,7 @@ Several members may each link the same account; a member who no longer owns one 
 import random
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-lazy from enum import StrEnum
+from enum import StrEnum
 lazy from typing import TYPE_CHECKING, ClassVar
 
 from sqlalchemy import BigInteger
@@ -25,10 +25,10 @@ from wd_db.extension.lifecycle import LifecycleModel, Ownership
 lazy from wd_db.extension.lifecycle import alive, alive_by_id, owned_by, soft_delete, upsert
 lazy from wd_errors import Refused
 
+from winter_dragon.config import CogConfig
+from winter_dragon.data_categories import DataCategory
 lazy from winter_dragon.cogs.riot.client import RiotUnavailable
 lazy from winter_dragon.cogs.riot.routing import Platform, Puuid, RiotId, is_puuid
-lazy from winter_dragon.config import CogConfig
-lazy from winter_dragon.data_categories import DataCategory
 lazy from winter_dragon.notify import notify
 
 

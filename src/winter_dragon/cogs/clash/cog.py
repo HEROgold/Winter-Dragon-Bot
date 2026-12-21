@@ -1,11 +1,13 @@
 """The /clash command group: linking Riot accounts, and the settings panel a guild's Clash is run from."""
 
 from datetime import timedelta
+from functools import cached_property
 from typing import Annotated
-lazy from functools import cached_property
 lazy from typing import TYPE_CHECKING, override
 
 from wd_bot.commands import Describe, Range
+from wd_discord.interactions import InteractionContextType
+from wd_discord.permissions import Permissions
 lazy from sqlmodel import Session
 lazy from wd_bot.checks import is_owner, member_has
 lazy from wd_bot.cogs import Cog, GroupCog
@@ -30,11 +32,10 @@ lazy from wd_discord.components import (
     TextInput,
     TextInputStyle,
 )
-lazy from wd_discord.interactions import InteractionContextType
-lazy from wd_discord.permissions import Permissions
 lazy from wd_errors import Refused
 lazy from wd_types.clock import utc_now
 
+from winter_dragon.cogs.riot.settings import NeedsRiot
 lazy from winter_dragon.cogs.riot.client import RiotApi, RiotClient
 lazy from winter_dragon.cogs.riot.linking import (
     LINKED_CHANNEL,
@@ -44,7 +45,6 @@ lazy from winter_dragon.cogs.riot.linking import (
     pending_notices,
     trust_until,
 )
-lazy from winter_dragon.cogs.riot.settings import NeedsRiot
 lazy from winter_dragon.config import Settings
 lazy from winter_dragon.notify import Listener
 lazy from winter_dragon.ui import Tone, block, card

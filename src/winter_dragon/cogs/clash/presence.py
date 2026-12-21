@@ -4,10 +4,10 @@ Everything the bot does for an abandoned Clash stops, and its Discord events are
 changes nobody's bench count. Reposting sends the message again and takes up the Clash where it stopped.
 """
 
-lazy from dataclasses import dataclass
-lazy from typing import TYPE_CHECKING
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
-lazy from herogold.log import LoggerMixin
+from herogold.log import LoggerMixin
 lazy from sqlmodel import Session, col
 lazy from wd_db.extension.lifecycle import alive, soft_delete
 lazy from wd_discord.client import is_gone

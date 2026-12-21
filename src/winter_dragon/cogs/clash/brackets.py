@@ -14,6 +14,8 @@ from sqlmodel import Field, Session, col, select
 from wd_db.extension.lifecycle import LifecycleModel, Ownership, Through
 lazy from wd_db.extension.lifecycle import alive, soft_delete, upsert
 
+from winter_dragon.cogs.tournament.service import EXTERNAL_BRACKETS
+from winter_dragon.data_categories import DataCategory
 lazy from winter_dragon.cogs.riot.client import RiotUnavailable
 lazy from winter_dragon.cogs.team.models import Team, TeamKind, TeamOrigin
 lazy from winter_dragon.cogs.tournament.models import (
@@ -26,8 +28,6 @@ lazy from winter_dragon.cogs.tournament.models import (
     TournamentMatch,
     TournamentStatus,
 )
-lazy from winter_dragon.cogs.tournament.service import EXTERNAL_BRACKETS
-lazy from winter_dragon.data_categories import DataCategory
 
 from .registration import TEAM_SIZE, ClashEntry, ClashRegistration, Confirmation, listed_on
 from .registration import players_of as entry_players

@@ -1,13 +1,13 @@
 """Keeps the Clash days Riot lists, and has each guild that uses Clash announce them."""
 
-lazy from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING
 
+from wd_bot.cogs import Cog
 lazy from sqlmodel import Session
-lazy from wd_bot.cogs import Cog
 lazy from wd_types.clock import utc_now
 
+from winter_dragon.cogs.riot.settings import NeedsRiot
 lazy from winter_dragon.cogs.riot.client import RiotClient
-lazy from winter_dragon.cogs.riot.settings import NeedsRiot
 
 lazy from .announce import Announcer
 lazy from .registration import guilds_using_clash

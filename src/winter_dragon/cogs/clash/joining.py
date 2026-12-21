@@ -4,8 +4,8 @@ A member plays a day in one place: listed in one team's entry, or in the pool to
 session and leaves committing to the caller. A refusal raises :class:`~wd_errors.Refused` saying why, for the member.
 """
 
-lazy from dataclasses import dataclass
-lazy from typing import TYPE_CHECKING
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 lazy from sqlmodel import Session, select
 lazy from wd_db.extension.lifecycle import upsert

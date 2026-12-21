@@ -6,11 +6,11 @@ member as the privacy rules say. The bot can't tell which of a member's accounts
 who has other accounts loses these too. A registration that named the account stops pointing at it.
 """
 
+import re
 from dataclasses import dataclass
-lazy import re
-lazy from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING
 
-lazy from herogold.log import LoggerMixin
+from herogold.log import LoggerMixin
 lazy from sqlmodel import Session, col, select, update
 lazy from wd_discord.snowflake import Snowflake
 
