@@ -728,15 +728,15 @@ One REST route: a template whose literal parts are the route and whose interpola
 - `key(method: str) -> RouteKey` — Collapse this route to Discord's rate-limit route shape for ``method``.
 
 ## `wd_discord.sentry` — `wd-discord/src/wd_discord/sentry.py`
-Sentry setup for the bot, the web dashboard and the client library, and the transactions the bot traces.
+Sentry setup for the bot, the web dashboard and the client library, and the root spans the bot traces.
 
 - module names: HTTPX_INTEGRATIONS
-- `traces_sampler(context: dict[str, Any]) -> float` — Return the share of transactions like ``context`` to send: listeners at their own rate, the rest at the main one.
+- `traces_sampler(context: dict[str, Any]) -> float` — Return the share of root spans like ``context`` to send: listeners at their own rate, the rest at the main one.
 - `httpx_integrations() -> Generator[Integration]` — Yield each of :data:`HTTPX_INTEGRATIONS` that can load; one that can't wouldn't be enabled anyway.
-- `@contextmanager transaction(op: TraceOp, name: str) -> Generator[Span]` — Trace the block as one ``op`` transaction named ``name``, in a scope of its own.
+- `@contextmanager transaction(op: TraceOp, name: str) -> Generator[Span]` — Trace the block as one ``op`` root span named ``name``, in a scope of its own.
 
 ### `class TraceOp(enum.StrEnum)`
-What a transaction traces; Sentry groups and samples transactions by it.
+What a root span traces; Sentry groups and samples root spans by it.
 
 - attributes: INTERACTION, LISTENER, PERIODIC
 

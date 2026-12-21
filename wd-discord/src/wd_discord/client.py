@@ -74,7 +74,7 @@ if TYPE_CHECKING:
 type NetworkError = ApiResponseError | RequestError
 type RequestResult = Response | NetworkError
 type InflightKey = tuple[str, tuple[tuple[str, str], ...]]
-"""A GET's rendered path and sorted query parameters: what makes two reads the same read."""
+"""The rendered path and sorted query parameters of a GET: what makes two reads the same read."""
 
 
 def returns_known_exception[**P, T, E: Exception](
@@ -231,7 +231,7 @@ class Client(LoggerMixin):
         again; every caller gets that one answer, failures included. A caller that's cancelled leaves the read
         running for the others.
 
-        With ``reuse_response``, such a GET's success is reused for :attr:`RestCache.ttl <wd_config.discord.RestCache.ttl>`
+        With ``reuse_response``, the success of such a GET is reused for :attr:`RestCache.ttl <wd_config.discord.RestCache.ttl>`
         seconds. Changes made elsewhere stay unseen for up to that long, but any write this client sends drops
         the cached reads under the same guild, channel or user (``/guilds/{id}/...``) at once.
         """
@@ -296,16 +296,17 @@ class Client(LoggerMixin):
 
         name = f"{method} {resolved.shape}"
         start = time.perf_counter()
-        with sentry_sdk.start_span(op=REST, name=name) as span:
-            span.set_data("http.request.method", method)
+        with sentry_sdk.start_span(name=name, attributes={"sentry.op": REST, "http.request.method": method}) as span:
             try:
                 response = await handler.send(send_once)
             except MaxRetriesExceededError:
                 self.logger.exception(t"Giving up on {method} {path} after {RateLimit.max_retries} rate-limit retries")
-                span.set_status("resource_exhausted")
+                span.status = "error"
                 Telemetry.timing(Timing(kind=REST, name=name, seconds=time.perf_counter() - start, outcome="429"))
                 return ApiResponseError(code=0, message="Exceeded rate-limit retries")
-            span.set_http_status(response.status_code)
+            span.set_attribute("http.response.status_code", response.status_code)
+            # A 4xx is Discord's answer, not a failed call; Sentry 3 knows only "ok" and "error".
+            span.status = "error" if response.is_server_error else "ok"
         Telemetry.timing(
             Timing(kind=REST, name=name, seconds=time.perf_counter() - start, outcome=str(response.status_code)),
         )

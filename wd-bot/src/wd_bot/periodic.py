@@ -61,7 +61,7 @@ class PeriodicTask:
     async def _run(self, cog: Cog) -> None:
         """Tick, then wait, forever; a tick that raises is logged and the next one runs as usual.
 
-        Each tick is a Sentry transaction named ``Cog.task``.
+        Each tick is a Sentry root span named ``Cog.task``.
         """
         wait: float | None = None
 

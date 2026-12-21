@@ -1,15 +1,16 @@
-"""Sentry setup for the bot, the web dashboard and the client library, and the transactions the bot traces.
+"""Sentry setup for the bot, the web dashboard and the client library, and the root spans the bot traces.
 
 Reads :class:`~wd_config.sentry.SentrySettings`. Once :class:`Sentry` is constructed, the
 unknown-field telemetry in :mod:`wd_discord.models` starts delivering events instead of being a no-op, and
 :func:`transaction` starts sending traces.
 
-Each interaction, listener call and periodic tick is one transaction (:class:`TraceOp`). Inside one, every REST call
-is an ``http.client`` span named by its route shape (:meth:`Client._send <wd_discord.client.Client._send>`) and every
-database query a ``db`` span (Sentry's SQLAlchemy integration, on by default). Sentry's httpx integrations stay off:
-they would name each call by its full URL, interaction tokens included.
+Each interaction, listener call and periodic tick is one root span (:class:`TraceOp`); Sentry 3 has no transactions.
+Inside one, every REST call is an ``http.client`` span named by its route shape
+(:meth:`Client._send <wd_discord.client.Client._send>`) and every database query a ``db`` span (Sentry's SQLAlchemy
+integration, on by default). Sentry's httpx integrations stay off: they would name each call by its full URL,
+interaction tokens included.
 
-With :attr:`~wd_config.sentry.SentrySettings.profile_session_sample_rate` above 0, sampled transactions are profiled.
+With :attr:`~wd_config.sentry.SentrySettings.profile_session_sample_rate` above 0, sampled root spans are profiled.
 """
 
 lazy import enum
@@ -20,6 +21,7 @@ lazy from typing import TYPE_CHECKING, Any
 
 lazy import sentry_sdk
 lazy from sentry_sdk.integrations import DidNotEnable
+lazy from sentry_sdk.integrations.logging import LoggingIntegration
 lazy from wd_config.sentry import SentrySettings
 
 lazy from wd_discord.telemetry import Telemetry, Timing
@@ -29,7 +31,7 @@ if TYPE_CHECKING:
     lazy from collections.abc import Generator
 
     lazy from sentry_sdk.integrations import Integration
-    lazy from sentry_sdk.tracing import Span
+    lazy from sentry_sdk.traces import Span
 
 
 HTTPX_INTEGRATIONS = (
@@ -40,7 +42,7 @@ HTTPX_INTEGRATIONS = (
 
 
 class TraceOp(enum.StrEnum):
-    """What a transaction traces; Sentry groups and samples transactions by it."""
+    """What a root span traces; Sentry groups and samples root spans by it."""
 
     INTERACTION = "discord.interaction"
     """A command, autocomplete, component or modal interaction, named after what it ran."""
@@ -51,9 +53,9 @@ class TraceOp(enum.StrEnum):
 
 
 def traces_sampler(context: dict[str, Any]) -> float:
-    """Return the share of transactions like ``context`` to send: listeners at their own rate, the rest at the main one.
+    """Return the share of root spans like ``context`` to send: listeners at their own rate, the rest at the main one.
 
-    A transaction continuing a sampled (or dropped) trace follows it.
+    A root span continuing a sampled (or dropped) trace follows it.
     """
     parent = context.get("parent_sampled")
     if parent is not None:
@@ -75,16 +77,20 @@ def httpx_integrations() -> Generator[Integration]:
 
 @contextmanager
 def transaction(op: TraceOp, name: str) -> Generator[Span]:
-    """Trace the block as one ``op`` transaction named ``name``, in a scope of its own.
+    """Trace the block as one ``op`` root span named ``name``, in a scope of its own.
 
-    The bot runs each interaction, listener and tick in its own task; the isolation scope keeps the tags one sets from
-    leaking into the next. How long it took goes to :class:`~wd_discord.telemetry.Telemetry` too, ``error`` when the
-    block raised.
+    Sentry 3 has no transactions. A span with no parent (``parent_span=None``) starts a trace segment, which Sentry
+    groups and samples by its ``op``. The bot runs each interaction, listener and tick in its own task; the isolation
+    scope keeps the attributes one sets from leaking into the next. How long it took goes to
+    :class:`~wd_discord.telemetry.Telemetry` too, ``error`` when the block raised.
     """
     start = time.perf_counter()
     outcome = "error"
     try:
-        with sentry_sdk.isolation_scope(), sentry_sdk.start_transaction(op=op, name=name, source="task") as traced:
+        with (
+            sentry_sdk.isolation_scope(),
+            sentry_sdk.start_span(name=name, parent_span=None, attributes={"sentry.op": op}) as traced,
+        ):
             yield traced
         outcome = "ok"
     finally:
@@ -99,14 +105,14 @@ class Sentry:
         sentry_sdk.init(
             environment=SentrySettings.environment.value,
             dsn=SentrySettings.resolved_dsn(),
-            # Add data like request headers and IP for users,
-            # see https://docs.sentry.io/platforms/python/data-management/data-collected/ for more info
-            send_default_pii=True,
-            _experiments={
-                "enable_logs": True,
-            },
+            # Keep the user's IP (see set_user below); the other categories stay at Sentry's defaults.
+            # https://docs.sentry.io/platforms/python/configuration/options/#data_collection lists them.
+            data_collection={"user_info": True},
+            # Sentry 3 forwards stdlib log records as Sentry logs only through an explicit LoggingIntegration; this
+            # replaces the removed ``_experiments={"enable_logs": True}``.
+            integrations=[LoggingIntegration()],
             traces_sampler=traces_sampler,
-            # Profile only while a sampled transaction runs, in the share of processes sentry.ini asks for (none by
+            # Profile only while a root span runs, in the share of processes sentry.ini asks for (none by
             # default): docs/dev/observability.md says when to turn it on.
             profile_session_sample_rate=SentrySettings.profile_session_sample_rate,
             profile_lifecycle="trace",
