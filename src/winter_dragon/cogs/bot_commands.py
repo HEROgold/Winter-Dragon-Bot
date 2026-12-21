@@ -25,6 +25,14 @@ def describe_sync_status(registry: CommandRegistry) -> Generator[str]:
             yield f"{entry.command.name} ({scope}): {status}"
 
 
+def describe_sync_status_embed(registry: CommandRegistry) -> Embed:
+    """Return an embed describing the sync status of every registered command."""
+    return Embed(
+        title="Registered commands",
+        description="\n".join(describe_sync_status(registry)) or "No commands registered.",
+    )
+
+
 class BotCommands(
     GroupCog,
     name="bot-commands",
@@ -44,9 +52,7 @@ class BotCommands(
     )
     async def list_commands(self, interaction: CommandInteraction) -> None:
         """Show every registered command's synced/pending state."""
-        lines = list(describe_sync_status(self.bot.registry))
-        embed = Embed(title="Registered commands", description="\n".join(lines) or "No commands registered.")
-        await interaction.respond(embeds=[embed])
+        await interaction.respond(embeds=[describe_sync_status_embed(self.bot.registry)])
 
     @Cog.command(
         name="resync",
@@ -61,5 +67,5 @@ class BotCommands(
         await interaction.respond("Resyncing commands…")
         self.bot.registry.forget()
         await self.bot.sync_commands(self.bot.client)
-        await interaction.respond("Resync finished.")
+        await interaction.edit_original(embeds=[describe_sync_status_embed(self.bot.registry)])
         self.logger.info(t"Command resync finished")

@@ -22,7 +22,7 @@ repos:
         - post-merge
         - post-rewrite
       - id: uv-sync
-        args: ["--locked", "--all-extras"]
+        args: ["--locked", "--all-extras", "--all-packages", "--all-groups"]
         stages:
         - post-checkout
         - post-merge

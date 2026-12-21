@@ -3,11 +3,14 @@
 lazy import configparser
 lazy from typing import TYPE_CHECKING, ClassVar, override
 
+lazy from confkit.parsers import IniParser
+
 lazy from .errors import FirstTimeLaunchError
 
 
 if TYPE_CHECKING:
     lazy from collections.abc import Generator
+    lazy from io import TextIOWrapper
     lazy from pathlib import Path
 
 
@@ -31,6 +34,28 @@ class _CaseKeepingParser(configparser.ConfigParser):
     @override
     def optionxform(self, optionstr: str) -> str:
         return optionstr
+
+
+class SortedIniParser(IniParser):
+    """confkit's ini parser, but it writes sections and each section's keys in alphabetical order.
+
+    Sections sort case-insensitively. Values are written exactly as stored, so a ``%%`` escape stays one.
+    """
+
+    @override
+    def write(self, io: TextIOWrapper) -> None:
+        defaults = self.parser.defaults()
+        ordered = configparser.ConfigParser(interpolation=None)
+        ordered.read_dict({configparser.DEFAULTSECT: dict(sorted(defaults.items()))})
+
+        def _key(name: str) -> tuple[str, str]:
+            return (name.casefold(), name)
+
+        for section in sorted(self.parser.sections(), key=_key):
+            # items() merges in [DEFAULT]; keep only the keys this section sets itself.
+            own = {key: value for key, value in self.parser.items(section, raw=True) if defaults.get(key) != value}
+            ordered.read_dict({section: dict(sorted(own.items()))})
+        ordered.write(io)
 
 
 class OperatorFiles:

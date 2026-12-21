@@ -95,6 +95,7 @@ Gives a member who joins the hub their own voice channel, and deletes it once it
 Admin command group for inspecting and forcing the application-command sync state.
 
 - `describe_sync_status(registry: CommandRegistry) -> Generator[str]` — Yield one "name (scope): synced|pending" line per registered command, scope by scope.
+- `describe_sync_status_embed(registry: CommandRegistry) -> Embed` — Return an embed describing the sync status of every registered command.
 
 ### `class BotCommands(GroupCog, name='bot-commands', description="Inspect and manage the bot's application commands", default_member_permissions=Permissions.MANAGE_GUILD, contexts=[InteractionContextType.GUILD])`
 Admin ``/bot-commands`` group for inspecting/managing application-command sync.
