@@ -68,4 +68,4 @@ class BotCommands(
         self.bot.registry.forget()
         await self.bot.sync_commands(self.bot.client)
         await interaction.edit_original(embeds=[describe_sync_status_embed(self.bot.registry)])
-        self.logger.info("Command resync finished")
+        self.logger.info(t"Command resync finished")
