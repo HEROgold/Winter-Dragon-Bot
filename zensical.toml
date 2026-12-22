@@ -83,7 +83,8 @@ nav = [
   ] },
   { "Planned" = [
     { "Web dashboard, HTTP API and workers" = "planned.md" },
-    { "Teams and tournaments (#353)" = "design/teams-and-tournaments.md" }
+    { "Teams and tournaments (#353)" = "design/teams-and-tournaments.md" },
+    { "Custom events (#516)" = "design/custom-events.md" }
   ] }
 ]
 
