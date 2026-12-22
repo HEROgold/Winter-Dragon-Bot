@@ -6,9 +6,9 @@ or leaves the day. At the deadline, members who haven't answered leave it too. E
 committing to the caller. A refusal raises :class:`~wd_errors.Refused` saying why, for the member.
 """
 
-from dataclasses import dataclass
 from datetime import datetime, timedelta
-from enum import StrEnum
+lazy from dataclasses import dataclass
+lazy from enum import StrEnum
 lazy from typing import TYPE_CHECKING, ClassVar, Protocol
 
 from sqlalchemy import BigInteger
@@ -19,10 +19,10 @@ lazy from wd_db.extension.lifecycle import alive, alive_by_id, soft_delete
 lazy from wd_discord.snowflake import Snowflake
 lazy from wd_errors import Refused
 
-from winter_dragon.data_categories import DataCategory
 lazy from winter_dragon.cogs.riot.linking import LinkedAccount
 lazy from winter_dragon.cogs.team.models import Team, TeamKind
 lazy from winter_dragon.cogs.team.service import teams_of
+lazy from winter_dragon.data_categories import DataCategory
 
 lazy from .schedule import ClashPost, clash_of, stored_post
 lazy from .settings import GuildClashSettings, Posting

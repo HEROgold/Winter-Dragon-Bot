@@ -4,7 +4,7 @@ clash-v1 tells which Riot team an account is on and who else is on it. It shows 
 counts as ready when five of its members are on the Riot team.
 """
 
-from dataclasses import dataclass
+lazy from dataclasses import dataclass
 lazy from datetime import timedelta
 lazy from typing import TYPE_CHECKING, ClassVar
 
@@ -14,10 +14,10 @@ from wd_db.extension.lifecycle import LifecycleModel, Ownership, Through
 lazy from wd_db.extension.lifecycle import alive, upsert
 lazy from wd_discord.snowflake import Snowflake
 
-from winter_dragon.config import CogConfig
 lazy from winter_dragon.cogs.riot.client import RiotUnavailable
 lazy from winter_dragon.cogs.team.models import TeamOrigin
 lazy from winter_dragon.cogs.team.service import create_temporary_teams
+lazy from winter_dragon.config import CogConfig
 
 from .brackets import has_bracket
 from .pool import pool_member

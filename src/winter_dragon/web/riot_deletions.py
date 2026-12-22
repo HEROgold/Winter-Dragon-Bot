@@ -4,7 +4,7 @@ lazy from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form
 lazy from fastapi import Request
-lazy from starlette.responses import Response
+lazy from starlette.responses import Response  # noqa: TC002 - FastAPI resolves route annotations at runtime
 lazy from wd_types.clock import utc_now
 
 lazy from winter_dragon.cogs.clash.riot_deletions import RiotDeletions, parse_identifiers

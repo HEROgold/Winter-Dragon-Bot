@@ -1,8 +1,8 @@
 """Settings for the Steam sale finder, in its ``cogs.ini`` section."""
 
-from confkit.data_types import Hex
+lazy from confkit.data_types import Hex
 
-from winter_dragon.config import CogConfig
+lazy from winter_dragon.config import CogConfig
 
 
 class SteamSettings:

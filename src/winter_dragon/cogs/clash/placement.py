@@ -4,8 +4,8 @@ Every function takes an open session and leaves committing to the caller. A refu
 :class:`~wd_errors.Refused` saying why, for the member.
 """
 
-from dataclasses import dataclass
-from typing import TYPE_CHECKING
+lazy from dataclasses import dataclass
+lazy from typing import TYPE_CHECKING
 
 lazy from wd_db.extension.lifecycle import alive, soft_delete, upsert
 lazy from wd_errors import Refused

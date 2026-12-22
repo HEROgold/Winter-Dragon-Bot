@@ -1,6 +1,6 @@
 """The /invite command group: invite the bot to a guild, or join the support guild."""
 
-from typing import TYPE_CHECKING
+lazy from typing import TYPE_CHECKING
 
 lazy from wd_bot.bot import invite_url
 lazy from wd_bot.cogs import Cog, GroupCog

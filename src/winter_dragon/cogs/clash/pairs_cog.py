@@ -1,14 +1,14 @@
 """Collects the pair results of linked members from the games Riot lists, a few accounts at a time."""
 
-from typing import TYPE_CHECKING
+lazy from typing import TYPE_CHECKING
 
-from wd_bot.cogs import Cog
 lazy from sqlmodel import Session, col
+lazy from wd_bot.cogs import Cog
 lazy from wd_db.extension.lifecycle import alive
 
-from winter_dragon.cogs.riot.settings import NeedsRiot
 lazy from winter_dragon.cogs.riot.client import RiotClient
 lazy from winter_dragon.cogs.riot.linking import LinkedAccount
+lazy from winter_dragon.cogs.riot.settings import NeedsRiot
 
 from .brackets import Budget
 from .pairs import PairSettings, collect_pairs, collect_ranks, opted_out, store_pairs, store_ranks

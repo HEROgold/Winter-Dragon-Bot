@@ -97,7 +97,7 @@ repos:
         stages: [pre-push]
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.8
+    rev: v0.15.11
     hooks:
       - id: ruff
         name: ruff lint

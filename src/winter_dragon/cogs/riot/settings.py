@@ -1,6 +1,6 @@
 """Settings for the Riot API client, in its ``cogs.ini`` section."""
 
-from winter_dragon.config import CogConfig
+lazy from winter_dragon.config import CogConfig
 
 
 class RiotSettings:

@@ -1,7 +1,7 @@
 """A guild's Clash settings: which parts of Clash it uses, where posts go, who organises, and how posts look."""
 
-from enum import StrEnum
 lazy import re
+lazy from enum import StrEnum
 lazy from typing import TYPE_CHECKING, ClassVar
 
 from sqlalchemy import BigInteger

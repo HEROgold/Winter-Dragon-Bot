@@ -1,8 +1,8 @@
 """The thread under a Clash's board, where the bot tells teams what concerns them without filling the channel."""
 
-from typing import TYPE_CHECKING
+lazy from typing import TYPE_CHECKING
 
-from herogold.log import LoggerMixin
+lazy from herogold.log import LoggerMixin
 lazy from wd_discord import is_network_error
 lazy from wd_discord.errors import ApiResponseError
 lazy from wd_discord.resources.channel import ThreadArchiveMinutes

@@ -8,9 +8,9 @@ and a listener only waits.
 """
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
 lazy import asyncio
 lazy import sys
+lazy from typing import TYPE_CHECKING
 
 lazy import psycopg
 lazy from psycopg import sql

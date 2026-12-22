@@ -8,8 +8,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 lazy from typing import TYPE_CHECKING, override
 
-from herogold.state import StateMachine
 from sqlmodel import Session, col, select
+lazy from herogold.state import StateMachine
 lazy from sqlalchemy import exists
 lazy from sqlalchemy.orm import aliased
 lazy from wd_db.extension._herogold import Repository

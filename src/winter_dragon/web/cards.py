@@ -5,7 +5,7 @@ only start it and render its answer. The guilds the viewer shares with the bot c
 are missing or stale, the card sends the viewer through a silent sign-in and back.
 """
 
-from typing import TYPE_CHECKING
+lazy from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, Depends
 lazy from fastapi import Request, status

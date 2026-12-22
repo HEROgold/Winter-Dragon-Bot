@@ -12,12 +12,12 @@ from dataclasses import dataclass, field
 lazy from typing import TYPE_CHECKING, Protocol, Self
 lazy from urllib.parse import quote
 
-from herogold.errors import with_known_exception
-from herogold.log import LoggerMixin
 from pydantic import TypeAdapter
-from wd_errors import BaseError
+lazy from herogold.errors import with_known_exception
+lazy from herogold.log import LoggerMixin
 lazy from httpxyz import URL, AsyncClient, RequestError, Response
 lazy from pydantic import ValidationError
+lazy from wd_errors import BaseError
 
 # The adapters below are built when the module loads, so these imports can't be lazy.
 from winter_dragon.cogs.riot.api import (

@@ -7,9 +7,9 @@ anyone else sees the link only on the dashboard.
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING
+lazy from typing import TYPE_CHECKING
 
-from winter_dragon.config import CogConfig
+lazy from winter_dragon.config import CogConfig
 lazy from winter_dragon.ui import Tone, block, card
 
 

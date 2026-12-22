@@ -1,6 +1,6 @@
 """Splitting members into teams: pure arithmetic, no database, no Discord."""
 
-from typing import TYPE_CHECKING
+lazy from typing import TYPE_CHECKING
 
 
 if TYPE_CHECKING:

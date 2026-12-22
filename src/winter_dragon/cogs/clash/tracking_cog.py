@@ -1,17 +1,17 @@
 """Follows the members of guilds that turned tracking on through Riot's Clash API, and reminds captains before lock-in."""
 
-from typing import TYPE_CHECKING
+lazy from typing import TYPE_CHECKING
 
-from wd_bot.cogs import Cog
 lazy from sqlmodel import Session, col
 lazy from wd_bot.application import ApplicationId
+lazy from wd_bot.cogs import Cog
 lazy from wd_db.extension.lifecycle import alive
 lazy from wd_discord import is_network_error
 lazy from wd_discord.snowflake import Snowflake
 lazy from wd_types.clock import utc_now
 
-from winter_dragon.cogs.riot.settings import NeedsRiot
 lazy from winter_dragon.cogs.riot.client import RiotClient
+lazy from winter_dragon.cogs.riot.settings import NeedsRiot
 
 from .brackets import Budget, collect_games, finish_over, group_games, is_followed, is_over, players_of, sync_brackets
 from .tracking import (

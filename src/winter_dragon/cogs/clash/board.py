@@ -1,7 +1,7 @@
 """The registration board: one message per Clash listing each day's teams, who confirmed, and the buttons to answer."""
 
-from dataclasses import dataclass
-from typing import TYPE_CHECKING
+lazy from dataclasses import dataclass
+lazy from typing import TYPE_CHECKING
 
 lazy from wd_discord.components import ActionRow, Button, ButtonStyle, SelectOption, Separator, StringSelect
 

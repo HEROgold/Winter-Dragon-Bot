@@ -13,7 +13,7 @@ import asyncio
 from dataclasses import dataclass
 from enum import Enum
 from http import HTTPStatus
-from typing import TYPE_CHECKING
+lazy from typing import TYPE_CHECKING
 
 lazy from sqlmodel import Session
 lazy from starlette.concurrency import run_in_threadpool
