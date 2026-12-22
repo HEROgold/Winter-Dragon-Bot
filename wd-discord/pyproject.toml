@@ -24,7 +24,7 @@ dependencies = [
   "websockets>=16.0",
   "wd-config",
   "sentry-sdk>=3",
-  "wd-errors",
+  "wd-errors"
 ]
 
 [tool.uv.sources]
