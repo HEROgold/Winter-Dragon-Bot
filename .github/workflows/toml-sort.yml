@@ -40,7 +40,9 @@ jobs:
           fi
 
       - name: Create Pull Request
-        if: steps.git-check.outputs.changes == 'true'
+        # A pull_request run checks out a merge commit, which can't be the base of a PR.
+        # The push run on main opens the sorting PR after the merge.
+        if: steps.git-check.outputs.changes == 'true' && github.event_name != 'pull_request'
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
           commit-message: 'chore: sort TOML files'
