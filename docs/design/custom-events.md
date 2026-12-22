@@ -1,7 +1,7 @@
 # Design: custom events on herogold's event bus (#516)
 
 !!! warning "Not built yet"
-    This page is a proposal for #516. It needs the first herogold release after 7.0.0, because
+    This page is the agreed plan for #516. It needs the first herogold release after 7.0.0, because
     `herogold.events` ([HeroPy#157](https://github.com/HEROgold/HeroPy/pull/157)) is merged but not released.
 
 ## Summary
@@ -255,22 +255,33 @@ The other modules pass calls through or always do the same steps, so they have n
 
 - **Is fire and forget acceptable?** Yes. A publisher that needs an answer has to know who gives it, and then a direct
   call is clearer. Failures still reach the log.
-- **How do custom events declare themselves to `/modlog events`?** Give the mod log one base class, `ModLogEvent`, in a
-  module of its own. The mod log listens to `ModLogEvent` and gets every subclass. Its list of kinds comes from
-  `ModLogEvent.__subclasses__()`.
+- **How do custom events declare themselves to `/modlog events`?** Only events that subclass `ModLogEvent` reach the mod
+  log, and each of those classes names its member of the `ModLogKind` enum. `/modlog events` already lists that enum. The
+  kind has to be a member, because the stored events and each guild's overrides keep it in a column of that type.
 - **How does this relate to #211?** Custom events live in memory, like gateway events do now, so a restart loses the
   ones in progress. If #211 is picked up, its queue can replace the task that `start_listener` creates.
 
-## Open questions
+## Decisions
 
-1. **Does `ModLogEvent` replace the `ModLogClient` descriptor of #528?** Recommended: yes. A cog would then record by
-   publishing, and #528 becomes the first user of the bus. #528 stays as it is until this is decided.
-2. **Does `LoggedEventBus` belong in wd-types?** wd-discord and wd-bot both need it, and wd-types is the package below
-   both. It would give wd-types its first dependency, herogold. Recommended: yes. The other choice is wd-discord, which
-   wd-bot already imports.
-3. **Is herogold's bus worth it for cog events alone?** `HandlerRegistry` could do the routing in a few lines, but it
-   would then need its own code for base classes and sync consumers. Recommended: use the bus, because `Telemetry` needs
-   those too.
+1. **`ModLogEvent` replaces the `ModLogClient` descriptor of #528.** A cog records a mod-log event by publishing it, and
+   the mod log is the first user of the bus.
+2. **`LoggedEventBus` lives in wd-types.** wd-discord and wd-bot both need it, and wd-types is the package below both.
+   This gives wd-types its first dependency, herogold.
+3. **Cog events use herogold's bus.** `HandlerRegistry` could do the routing in a few lines, but it would then need its
+   own code for base classes and sync consumers, which `Telemetry` needs too.
+
+The base class of the first decision:
+
+```python
+@dataclass(frozen=True, kw_only=True)
+class ModLogEvent(EventData):
+    kind: ClassVar[ModLogKind]
+    guild_id: Snowflake
+    actor_id: Snowflake | None = None
+    target_id: Snowflake | None = None
+    reason: str | None = None
+    detail: str | None = None
+```
 
 ## Build order
 
@@ -280,5 +291,7 @@ The other modules pass calls through or always do the same steps, so they have n
    4 and 6.
 3. **Let cogs publish and listen (#699).** Add `Bot.events`, `EventListeners` and the `@Cog.listener` overload. Covers
    scenarios 1, 2, 3 and 5.
+4. **Record custom events in the mod log (#528).** Add `ModLogEvent` and a mod-log listener for it. This step also needs
+   the mod-log core (#518).
 
 Each step needs the one before it.
