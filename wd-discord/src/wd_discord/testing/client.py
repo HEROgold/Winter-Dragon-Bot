@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from wd_discord.snowflake import SnowflakeLike
 
 
-TEST_TOKEN = Token("token")  # noqa: S105 - a placeholder; RecordingClient never sends it anywhere
+TEST_TOKEN = Token("token")
 TEST_APPLICATION_ID = 2
 
 

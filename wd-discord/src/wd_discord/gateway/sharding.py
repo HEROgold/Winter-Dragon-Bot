@@ -33,8 +33,8 @@ if TYPE_CHECKING:
 
     lazy from wd_discord.authenticate import Token
     lazy from wd_discord.client import Client
-    lazy from wd_discord.snowflake import Snowflake
     lazy from wd_discord.errors import ApiResponseError
+    lazy from wd_discord.snowflake import Snowflake
 
     lazy from .events import Ready
 
