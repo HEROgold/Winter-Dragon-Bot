@@ -274,11 +274,11 @@ The other modules pass calls through or always do the same steps, so they have n
 
 ## Build order
 
-1. **Upgrade herogold.** Raise the version to the first release with `herogold.events`. The release also changes the ORM.
+1. **Upgrade herogold (#697).** Raise the version to the first release with `herogold.events`. The release also changes the ORM.
    All 1839 tests pass against HeroPy `898790d`, the commit that merged HeroPy#157.
-2. **Move telemetry onto the bus.** Add `LoggedEventBus`, and replace `Telemetry` with `telemetry.bus`. Covers scenarios
+2. **Move telemetry onto the bus (#698).** Add `LoggedEventBus`, and replace `Telemetry` with `telemetry.bus`. Covers scenarios
    4 and 6.
-3. **Let cogs publish and listen.** Add `Bot.events`, `EventListeners` and the `@Cog.listener` overload. Covers
+3. **Let cogs publish and listen (#699).** Add `Bot.events`, `EventListeners` and the `@Cog.listener` overload. Covers
    scenarios 1, 2, 3 and 5.
 
 Each step needs the one before it.
