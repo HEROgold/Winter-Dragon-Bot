@@ -3,8 +3,8 @@
 Every function takes an open session and leaves committing to the caller.
 """
 
-lazy from dataclasses import dataclass
-lazy from typing import TYPE_CHECKING
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 lazy from wd_db.extension.lifecycle import upsert
 lazy from wd_errors import Refused

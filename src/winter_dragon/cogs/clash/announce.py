@@ -1,9 +1,9 @@
 """Posts a guild's Clashes and makes their Discord events, edits them as days change, and takes them back."""
 
+from typing import TYPE_CHECKING
 lazy from datetime import timedelta
-lazy from typing import TYPE_CHECKING
 
-lazy from herogold.log import LoggerMixin
+from herogold.log import LoggerMixin
 lazy from sqlmodel import Session
 lazy from wd_db.extension.lifecycle import create_or_restore, soft_delete, upsert
 lazy from wd_discord import is_network_error

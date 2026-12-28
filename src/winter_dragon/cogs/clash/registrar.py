@@ -1,8 +1,8 @@
 """Posts a guild's registration boards, edits them as entries change, and applies the confirmation deadline."""
 
-lazy from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING
 
-lazy from herogold.log import LoggerMixin
+from herogold.log import LoggerMixin
 lazy from sqlmodel import Session, col
 lazy from wd_db.extension.lifecycle import alive, upsert
 lazy from wd_discord import is_network_error

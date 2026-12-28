@@ -20,10 +20,13 @@ lazy from wd_db.extension.lifecycle import alive_by_id
 lazy from wd_errors import Refused
 lazy from wd_types.clock import utc_now
 
+from winter_dragon.cogs.riot.client import RiotApi
+
 # FOUND is built when the module loads, so ConnectedAccount can't be lazy.
 from winter_dragon.cogs.riot.linking import ConnectedAccount
+from winter_dragon.cogs.riot.settings import riot_ready
+from winter_dragon.web.profile import router as profile_router
 lazy from winter_dragon.cogs.clash.pairs import opt_in, opt_out, opted_out
-lazy from winter_dragon.cogs.riot.client import RiotApi
 lazy from winter_dragon.cogs.riot.linking import (
     LINKING_PAGE,
     LinkedAccount,
@@ -43,19 +46,17 @@ lazy from winter_dragon.cogs.riot.linking import (
     unlink,
 )
 lazy from winter_dragon.cogs.riot.routing import RiotId
-lazy from winter_dragon.cogs.riot.settings import riot_ready
 lazy from winter_dragon.web.accounts import SignedIn, checked_csrf, visitor_zone
 lazy from winter_dragon.web.discord_oauth import connections_authorization_url, read_connections
 lazy from winter_dragon.web.profile import ProfileContext, has_rows, profile_page, render_profile_page
-lazy from winter_dragon.web.profile import router as profile_router
 lazy from winter_dragon.web.responses import Database, render, see_other
 
 
 if TYPE_CHECKING:
     from datetime import datetime
+    from zoneinfo import ZoneInfo
 
     from sqlalchemy import Engine
-    from zoneinfo import ZoneInfo
 
     from winter_dragon.cogs.riot.linking import IconChallenge
     from winter_dragon.web.accounts import Account

@@ -1,9 +1,9 @@
 """The messages Clash shows: the setup panel and the pickers its Change buttons open."""
 
-lazy from dataclasses import dataclass
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import TYPE_CHECKING
 lazy from datetime import UTC
-lazy from enum import StrEnum
-lazy from typing import TYPE_CHECKING
 
 lazy from wd_discord.components import (
     ActionRow,
