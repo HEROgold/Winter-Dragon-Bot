@@ -1,10 +1,10 @@
 """The registration board's cog: posts boards, applies the deadline, and answers the board's buttons."""
 
+from typing import TYPE_CHECKING
 lazy from dataclasses import dataclass, field
-lazy from typing import TYPE_CHECKING
 
+from wd_bot.cogs import Cog
 lazy from sqlmodel import Session
-lazy from wd_bot.cogs import Cog
 lazy from wd_db.extension.lifecycle import alive_by_id
 lazy from wd_discord import (
     ComponentInteraction,
@@ -14,7 +14,7 @@ lazy from wd_discord.components import ActionRow, Button, ButtonStyle, SelectOpt
 lazy from wd_errors import Refused
 lazy from wd_types.clock import utc_now
 
-lazy from winter_dragon.cogs.riot.settings import NeedsRiot
+from winter_dragon.cogs.riot.settings import NeedsRiot
 lazy from winter_dragon.cogs.team.models import Team
 lazy from winter_dragon.ui import unpinged
 

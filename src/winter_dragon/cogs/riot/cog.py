@@ -1,13 +1,14 @@
 """Background upkeep of the Riot linking tables, which the bot runs whatever feature uses them."""
 
 from datetime import datetime, timedelta
-lazy from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING
 
+from wd_bot.cogs import Cog
 lazy from sqlmodel import Session
-lazy from wd_bot.cogs import Cog
 lazy from wd_errors import Refused
 lazy from wd_types.clock import utc_now
 
+from winter_dragon.cogs.riot.settings import NeedsRiot
 lazy from winter_dragon.cogs.riot.client import RiotClient
 lazy from winter_dragon.cogs.riot.linking import (
     LinkingSettings,
@@ -15,7 +16,6 @@ lazy from winter_dragon.cogs.riot.linking import (
     due_challenges,
     purge_expired_challenges,
 )
-lazy from winter_dragon.cogs.riot.settings import NeedsRiot
 
 
 if TYPE_CHECKING:
